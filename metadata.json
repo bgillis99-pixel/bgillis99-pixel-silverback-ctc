@@ -1,0 +1,9 @@
+{
+  "name": "NorCal Command Center",
+  "description": "Master Control for NorCal CARB Mobile: CRM, Live Calendar Sync, and AI Assistant for managing 10,000+ truck compliance leads.",
+  "requestFramePermissions": [
+    "microphone",
+    "camera",
+    "geolocation"
+  ]
+}
