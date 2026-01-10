@@ -1,6 +1,6 @@
 {
-  "name": "NorCal Command Center",
-  "description": "Master Control for NorCal CARB Mobile: CRM, Live Calendar Sync, and AI Assistant for managing 10,000+ truck compliance leads.",
+  "name": "NorCal Orbital Command",
+  "description": "5-Droid Automation Hub for NorCal CARB Mobile. Built on Make.com + Google Workspace Glue. Neural assistant MILA v4.5 active.",
   "requestFramePermissions": [
     "microphone",
     "camera",

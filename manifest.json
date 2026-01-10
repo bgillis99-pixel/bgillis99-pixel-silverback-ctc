@@ -1,0 +1,21 @@
+{
+  "short_name": "NORCAL HUD",
+  "name": "NorCal Orbital Command",
+  "description": "5-Droid Automation Hub for NorCal CARB Mobile. Built on Make.com + Google Workspace Glue. Neural assistant MILA v4.5 active.",
+  "icons": [
+    {
+      "src": "/icon-192x192.png",
+      "type": "image/png",
+      "sizes": "192x192"
+    },
+    {
+      "src": "/icon-512x512.png",
+      "type": "image/png",
+      "sizes": "512x512"
+    }
+  ],
+  "start_url": ".",
+  "display": "standalone",
+  "theme_color": "#0b0c10",
+  "background_color": "#0b0c10"
+}

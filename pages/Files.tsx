@@ -1,18 +1,31 @@
 
-import React, { useState } from 'react';
-import { UploadCloud, FileText, Check, AlertCircle } from 'lucide-react';
+import React, { useState, useRef } from 'react';
+import { UploadCloud, FileText, Check, AlertCircle, Loader2, Sparkles, X, BrainCircuit } from 'lucide-react';
 import { analyzeDocument } from '../services/gemini';
 import { FileDocument } from '../types';
 
 export const Files: React.FC = () => {
   const [files, setFiles] = useState<FileDocument[]>([]);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (!file) return;
+    if (!file || isAnalyzing) return;
 
     setIsAnalyzing(true);
+    setError(null);
+    
+    const placeholderId = `analyzing-${Date.now()}`;
+    const placeholderFile: FileDocument = {
+      id: placeholderId,
+      name: file.name,
+      type: file.type,
+      uploadDate: new Date().toLocaleDateString(),
+      summary: "MILA is analyzing...",
+    };
+    setFiles(prev => [placeholderFile, ...prev]);
 
     const reader = new FileReader();
     reader.onload = async () => {
@@ -23,17 +36,15 @@ export const Files: React.FC = () => {
         const analysis = await analyzeDocument(base64Data, mimeType);
         
         const newFile: FileDocument = {
-          id: Date.now().toString(),
-          name: file.name,
-          type: mimeType,
-          uploadDate: new Date().toLocaleDateString(),
-          summary: analysis.summary,
-          content: "Processed" // Placeholder
+          ...placeholderFile,
+          summary: analysis.summary || "Analysis complete. No summary extracted.",
+          content: "Processed"
         };
 
-        setFiles(prev => [newFile, ...prev]);
-      } catch (error) {
-        alert("Failed to analyze document");
+        setFiles(prev => prev.map(f => f.id === placeholderId ? newFile : f));
+      } catch (err) {
+        setError("Neural Link Saturated. Failed to analyze document.");
+        setFiles(prev => prev.filter(f => f.id !== placeholderId));
       } finally {
         setIsAnalyzing(false);
       }
@@ -42,58 +53,76 @@ export const Files: React.FC = () => {
   };
 
   return (
-    <div className="p-4 pb-24 space-y-6">
-      <div className="flex justify-between items-center">
-        <h1 className="text-2xl font-bold text-slate-800">Files Vault</h1>
+    <div className="p-4 pb-24 h-full flex flex-col no-scrollbar bg-[#0b0c10]">
+      <div className="flex justify-between items-center mb-6">
+        <h1 className="text-2xl font-black text-white tracking-tight uppercase italic flex items-center gap-3">
+            <Sparkles size={22} className="text-[#66fcf1]" />
+            Data Harvester
+        </h1>
         <div className="relative">
           <input 
             type="file" 
             id="file-upload" 
+            ref={fileInputRef}
             className="hidden" 
             accept="image/*,application/pdf"
             onChange={handleFileUpload}
+            disabled={isAnalyzing}
           />
           <label 
             htmlFor="file-upload"
-            className="flex items-center gap-2 bg-blue-600 text-white px-4 py-2 rounded-lg font-medium cursor-pointer hover:bg-blue-700 transition-colors"
+            className={`flex items-center gap-2 px-4 py-3 rounded-xl font-black uppercase text-[10px] tracking-widest cursor-pointer transition-all ${isAnalyzing ? 'bg-[#45a29e] text-black opacity-60' : 'bg-[#66fcf1] text-black hover:scale-105'}`}
           >
-            <UploadCloud size={20} />
-            {isAnalyzing ? "Analyzing..." : "Upload & Analyze"}
+            {isAnalyzing ? <Loader2 size={16} className="animate-spin"/> : <UploadCloud size={16} />}
+            {isAnalyzing ? "Analyzing..." : "Upload & Scan"}
           </label>
         </div>
       </div>
 
-      <div className="bg-blue-50 border border-blue-100 p-4 rounded-lg text-blue-800 text-sm">
-        <p><strong>Note:</strong> Upload CARB certificates or vehicle registrations. The AI will automatically extract compliance status and fleet details to update your CRM.</p>
+      <div className="bg-[#1f2833]/50 border border-[#333] p-4 rounded-2xl text-[#45a29e] text-xs flex items-start gap-3 mb-6">
+        <BrainCircuit size={28} className="shrink-0 text-[#66fcf1] opacity-50" />
+        <p className="font-bold uppercase tracking-wider leading-relaxed">
+            <strong className="text-[#66fcf1]">MILA_VISION_UPLINK:</strong> Upload CARB certs or registration docs. The Vision-OCR Droid will extract compliance data to update fleet records.
+        </p>
       </div>
+      
+      {error && (
+        <div className="bg-[#fc4445]/10 border border-[#fc4445]/30 p-3 rounded-lg text-white text-sm flex items-center gap-3 mb-4">
+           <AlertCircle size={18} className="text-[#fc4445]"/> {error}
+        </div>
+      )}
 
-      <div className="space-y-4">
+      <div className="flex-1 overflow-y-auto no-scrollbar space-y-4">
         {files.length === 0 && (
-          <div className="text-center py-12 text-slate-400">
+          <div className="text-center py-16 text-[#45a29e]">
             <FileText size={48} className="mx-auto mb-4 opacity-30" />
-            <p>No files uploaded yet.</p>
+            <p className="font-black uppercase tracking-[4px]">Vault Empty</p>
+            <p className="text-xs mt-1">Upload a document to begin harvesting.</p>
           </div>
         )}
 
         {files.map((file) => (
-          <div key={file.id} className="bg-white p-4 rounded-xl shadow-sm border border-slate-100">
-            <div className="flex items-start justify-between mb-3">
-              <div className="flex items-center gap-3">
-                <div className="p-2 bg-slate-100 rounded-lg">
-                  <FileText size={24} className="text-slate-600" />
+          <div key={file.id} className="bg-[#1f2833] p-5 rounded-[1.5rem] border border-[#333] animate-in fade-in slide-in-from-bottom-3">
+            <div className="flex items-start justify-between mb-4">
+              <div className="flex items-center gap-4">
+                <div className="p-3 bg-black/50 rounded-xl border border-[#333]">
+                  <FileText size={24} className="text-[#66fcf1]" />
                 </div>
                 <div>
-                  <h3 className="font-semibold text-slate-900 truncate max-w-[200px]">{file.name}</h3>
-                  <p className="text-xs text-slate-500">{file.uploadDate}</p>
+                  <h3 className="font-black text-white truncate max-w-[200px]">{file.name}</h3>
+                  <p className="text-xs text-[#45a29e] font-mono">{file.uploadDate}</p>
                 </div>
               </div>
-              <button className="text-blue-600 text-sm font-medium hover:underline">View</button>
+              <div className={`text-xs font-black uppercase flex items-center gap-1.5 ${file.id.startsWith('analyzing') ? 'text-[#fce181]' : 'text-[#66fcf1]'}`}>
+                {file.id.startsWith('analyzing') ? <Loader2 size={12} className="animate-spin" /> : <Check size={14} />}
+                {file.id.startsWith('analyzing') ? "Scanning" : "Complete"}
+              </div>
             </div>
             
             {file.summary && (
-              <div className="bg-slate-50 p-3 rounded-lg text-sm text-slate-700 mt-2 border border-slate-100">
-                <span className="font-semibold text-slate-900 block mb-1">AI Analysis:</span>
-                {file.summary}
+              <div className="bg-black/50 p-4 rounded-lg text-sm text-[#c5c6c7] mt-2 border border-[#333]">
+                <span className="font-black text-[#66fcf1] block mb-2 text-xs uppercase tracking-widest">MILA Analysis:</span>
+                <p className="text-xs leading-relaxed font-mono">{file.summary}</p>
               </div>
             )}
           </div>

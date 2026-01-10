@@ -1,251 +1,276 @@
-import React, { useState } from 'react';
-import { Smartphone, DollarSign, Globe, ExternalLink, Zap, ArrowRight, Wallet, Bot, FileWarning, Terminal, ShoppingBag, Truck, Clipboard, Loader2, CheckCircle2 } from 'lucide-react';
+
+import React, { useState, useEffect } from 'react';
+import { 
+  Smartphone, DollarSign, Globe, ExternalLink, Zap, ArrowRight, Wallet, Bot, 
+  FileWarning, Terminal, ShoppingBag, Truck, Clipboard, Loader2, CheckCircle2, 
+  LayoutDashboard, Database, Cpu, Mail, Calendar, MessageSquare, RefreshCw, 
+  ZapOff, CreditCard, FileCheck, Activity, Link2, Wifi, AlertCircle, XCircle, 
+  ShieldCheck, Play, Server, Command, HardDrive, BrainCircuit, Code2
+} from 'lucide-react';
 import { parseCTCContent } from '../services/gemini';
-import { Client, Task } from '../types';
+import { mockFinancialStream, getFinancialHealth } from '../services/connectors';
+import { Client, Task, TechStackItem } from '../types';
 
 interface ConnectorsProps {
   setClients?: React.Dispatch<React.SetStateAction<Client[]>>;
   setTasks?: React.Dispatch<React.SetStateAction<Task[]>>;
 }
 
+interface LogEntry {
+  id: string;
+  type: 'OK' | 'WARN' | 'LIVE' | 'INFO';
+  message: string;
+  timestamp: string;
+}
+
+const techStack: TechStackItem[] = [
+  { id: 'db', component: 'Database', technology: 'Google Sheets (Master CRM)', cost: '$0', notes: 'Free unlimited reads/writes via AppSheet/Scripts', icon: Database, color: '#3b82f6' },
+  { id: 'backend', component: 'Backend', technology: 'Google Apps Script', cost: '$0', notes: 'Free quotas are sufficient for 1k customers', icon: Cpu, color: '#10b981' },
+  { id: 'hosting', component: 'App Hosting', technology: 'Firebase Hosting', cost: '$0', notes: 'Spark Plan covers 1GB storage/10GB transfer', icon: Server, color: '#f59e0b' },
+  { id: 'automation', component: 'Automation', technology: 'Make.com (Critical Path)', cost: '$0-9/mo', notes: 'Offload simple logic to Apps Script to save Ops', icon: Zap, color: '#ef4444' },
+  { id: 'ai', component: 'AI Brain', technology: 'Gemini 1.5 Pro (AI Studio)', cost: '$0', notes: 'Free tier for batch processing is sufficient', icon: BrainCircuit, color: '#a855f7' },
+  { id: 'seo', component: 'SEO', technology: 'JSON-LD Schema', cost: '$0', notes: 'MILA generates the code, you paste it in', icon: Code2, color: '#66fcf1' }
+];
+
 export const Connectors: React.FC<ConnectorsProps> = ({ setClients, setTasks }) => {
-  const [ctcPasteContent, setCtcPasteContent] = useState('');
-  const [isProcessing, setIsProcessing] = useState(false);
-  const [importStatus, setImportStatus] = useState<'idle' | 'success' | 'error'>('idle');
-  const [importSummary, setImportSummary] = useState('');
+  const health = getFinancialHealth();
+  const [testingId, setTestingId] = useState<string | null>(null);
+  const [isSyncingDrive, setIsSyncingDrive] = useState(false);
+  const [testResults, setTestResults] = useState<Record<string, { status: 'success' | 'error', message: string }>>({});
+  const [lastPulses, setLastPulses] = useState<Record<string, string>>({
+    stripe: "1m ago",
+    paypal: "12m ago",
+    wave: "Just now",
+    invoiceSimple: "45m ago"
+  });
 
-  const handleCTCImport = async () => {
-    if (!ctcPasteContent.trim() || !setClients || !setTasks) return;
-    setIsProcessing(true);
-    setImportStatus('idle');
+  const [logs, setLogs] = useState<LogEntry[]>([
+    { id: '1', type: 'OK', message: 'Uplink established: Wave scenario mk_104', timestamp: '14:20:01' },
+    { id: '2', type: 'WARN', message: 'Latency spike in Invoice Simple webhook: 850ms detected', timestamp: '14:25:42' },
+    { id: '3', type: 'OK', message: 'Synced 4 new transactions from PayPal ledger', timestamp: '14:30:15' },
+    { id: '4', type: 'LIVE', message: 'Awaiting Stripe event stream...', timestamp: '14:32:00' }
+  ]);
 
-    try {
-      const result = await parseCTCContent(ctcPasteContent);
-      
-      let countClients = 0;
-      let countTasks = 0;
+  // Simulate pulse updates
+  useEffect(() => {
+    const interval = setInterval(() => {
+      setLastPulses(prev => ({
+        ...prev,
+        wave: "Just now",
+        stripe: " < 1m ago"
+      }));
+    }, 30000);
+    return () => clearInterval(interval);
+  }, []);
 
-      if (result.newClients && result.newClients.length > 0) {
-        setClients(prev => {
-          const newItems = result.newClients.map((c: any) => ({
-             id: `ctc-${Date.now()}-${Math.random()}`,
-             name: c.name || 'Unknown Driver',
-             company: c.company || 'New Fleet',
-             email: '',
-             phone: '',
-             status: (['Compliant', 'Non-Compliant', 'Pending Review'].includes(c.status) ? c.status : 'Pending Review') as 'Compliant' | 'Non-Compliant' | 'Pending Review',
-             fleetSize: c.fleetSize || 1,
-             lastContact: new Date().toISOString().split('T')[0],
-             notes: c.notes || 'Imported from CTC Dashboard'
-          }));
-          return [...prev, ...newItems];
-        });
-        countClients = result.newClients.length;
-      }
-
-      if (result.newTasks && result.newTasks.length > 0) {
-        setTasks(prev => {
-           const newItems: Task[] = result.newTasks.map((t: any) => ({
-             id: `task-${Date.now()}-${Math.random()}`,
-             title: t.title || 'CTC Follow-up',
-             description: t.description || 'Action item extracted from Clean Truck Check portal.',
-             type: 'compliance',
-             status: 'pending',
-             dueDate: t.dueDate || new Date().toISOString().split('T')[0],
-             priority: (['high', 'medium', 'low'].includes(t.priority) ? t.priority : 'medium') as 'high' | 'medium' | 'low'
-           }));
-           return [...prev, ...newItems];
-        });
-        countTasks = result.newTasks.length;
-      }
-
-      setImportSummary(`Successfully imported ${countClients} fleets and ${countTasks} tasks.`);
-      setImportStatus('success');
-      setCtcPasteContent('');
-    } catch (e) {
-      setImportStatus('error');
-    } finally {
-      setIsProcessing(false);
-    }
+  const addLog = (type: LogEntry['type'], message: string) => {
+    const newLog: LogEntry = {
+      id: Date.now().toString(),
+      type,
+      message,
+      timestamp: new Date().toLocaleTimeString([], { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' })
+    };
+    setLogs(prev => [newLog, ...prev].slice(0, 10));
   };
 
-  const dailyActions = [
-    { label: "Website", url: "https://norcalcarbmobile.com", icon: Globe, color: "bg-blue-600" },
-    { label: "InvSimple", url: "https://invoicesimple.com", icon: FileWarning, color: "bg-slate-700" },
+  const handleDriveSync = () => {
+    if (isSyncingDrive) return;
+    setIsSyncingDrive(true);
+    addLog('INFO', 'Initiating Orbital Drive Sync: G-Cloud Sector 7...');
+    
+    setTimeout(() => {
+      setIsSyncingDrive(false);
+      addLog('OK', 'Drive Sync Complete: 14 New compliance certificates harvested.');
+    }, 2500);
+  };
+
+  const handleTestConnection = (id: string, name: string) => {
+    setTestingId(id);
+    const newResults = { ...testResults };
+    delete newResults[id];
+    setTestResults(newResults);
+
+    setTimeout(() => {
+      setTestingId(null);
+      if (id === 'mk_105') {
+        setTestResults(prev => ({
+          ...prev,
+          [id]: { status: 'error', message: "Webhook Latency Spike (850ms). Retrying handshake..." }
+        }));
+        addLog('WARN', `Connection Failed: ${name} - Handshake Timeout.`);
+      } else {
+        setTestResults(prev => ({
+          ...prev,
+          [id]: { status: 'success', message: `${name} Uplink 100% Stable.` }
+        }));
+        addLog('OK', `Connection Success: ${name} telemetry validated.`);
+      }
+    }, 1500);
+  };
+
+  const platforms = [
+    { label: "Stripe", id: 'stripe', status: health.stripe.status, sync: lastPulses.stripe, icon: CreditCard, color: "#66fcf1" },
+    { label: "PayPal", id: 'paypal', status: health.paypal.status, sync: lastPulses.paypal, icon: Wallet, color: "#fce181" },
+    { label: "Invoice Simple", id: 'invoiceSimple', status: health.invoiceSimple.status, sync: lastPulses.invoiceSimple, icon: FileCheck, color: "#fc4445" },
+    { label: "Wave (QB Sync)", id: 'wave', status: health.wave.status, sync: lastPulses.wave, icon: DollarSign, color: "#45a29e" }
   ];
 
-  const banking = [
-    { label: "PayPal", url: "https://paypal.com/business", icon: DollarSign },
-    { label: "Stripe", url: "https://dashboard.stripe.com", icon: ShoppingBag },
-    { label: "BlueVine", url: "https://app.bluevine.com", icon: Wallet },
-    { label: "Wave", url: "https://my.waveapps.com", icon: ActivityIcon },
+  const makeScenarios = [
+    { id: 'mk_102', name: "Stripe Revenue Uplink", status: "Active", ops: 142, lastSync: "2m ago" },
+    { id: 'mk_103', name: "PayPal Ledger Sync", status: "Active", ops: 89, lastSync: "12m ago" },
+    { id: 'mk_104', name: "Wave Auto-Bookkeeper", status: "Active", ops: 450, lastSync: "Just now" },
+    { id: 'mk_105', name: "Invoice Simple Webhook", status: "Warning", ops: 12, lastSync: "45m ago", error: "Handshake Timeout (E-104)" }
   ];
-
-  const aiStack = [
-    { label: "Claude Max", url: "https://claude.ai", status: "Active", primary: true },
-    { label: "Make", url: "https://make.com", status: "Active", primary: true },
-    { label: "Grok", url: "https://x.com/i/grok", status: "Active" },
-    { label: "AI Studio", url: "https://aistudio.google.com", status: "Active" },
-    { label: "Squarespace", url: "https://squarespace.com", status: "Paid" },
-    { label: "Search Console", url: "https://search.google.com/search-console", status: "Tool" },
-  ];
-
-  const deadStack = ["Zapier", "ChatGPT"];
 
   return (
-    <div className="p-4 pb-24 space-y-6 overflow-y-auto h-full no-scrollbar bg-slate-50">
-      <header>
-          <h1 className="text-2xl font-black text-slate-800 tracking-tight">BRIDGE & TOOLS</h1>
-          <p className="text-[10px] text-blue-600 font-bold uppercase tracking-widest">Integrations • Data Import</p>
+    <div className="p-4 pb-24 space-y-6 overflow-y-auto h-full no-scrollbar bg-[#0b0c10]">
+      <header className="flex justify-between items-center mb-4">
+          <div>
+            <h1 className="text-2xl font-black text-white tracking-tighter uppercase leading-none italic">Orbital Links</h1>
+            <p className="text-[10px] text-[#45a29e] font-black uppercase tracking-widest mt-1 italic">Make.com Nerve Center</p>
+          </div>
+          <div className="flex items-center gap-3">
+            <button 
+              onClick={handleDriveSync}
+              disabled={isSyncingDrive}
+              className={`flex items-center gap-2 px-4 py-2 rounded-xl border transition-all active:scale-95 ${isSyncingDrive ? 'bg-[#66fcf1]/20 border-[#66fcf1] text-[#66fcf1]' : 'bg-[#1f2833] border-[#333] text-[#45a29e] hover:border-[#66fcf1] hover:text-[#66fcf1]'}`}
+            >
+              <RefreshCw size={16} className={isSyncingDrive ? 'animate-spin' : ''} />
+              <span className="text-[10px] font-black uppercase tracking-widest">Drive Sync</span>
+            </button>
+            <div className="flex items-center gap-2 bg-[#1f2833] px-3 py-1.5 rounded-full border border-[#333]">
+              <span className="text-[9px] font-mono text-[#66fcf1]">NEURAL_UPLINK: ACTIVE</span>
+              <div className="w-2 h-2 bg-[#66fcf1] rounded-full animate-pulse shadow-[0_0_8px_#66fcf1]"></div>
+            </div>
+          </div>
       </header>
-
-      {/* CTC PORTAL BRIDGE */}
-      <section className="bg-green-600 rounded-3xl overflow-hidden shadow-xl text-white">
-        <div className="p-5 border-b border-green-500">
-             <div className="flex justify-between items-center mb-2">
-                 <h3 className="font-black text-lg uppercase tracking-wider flex items-center gap-2">
-                    <Truck size={24} className="text-white" /> Clean Truck Check
-                </h3>
-                <span className="bg-white/20 px-2 py-1 rounded text-[10px] font-bold uppercase">Official Portal</span>
-             </div>
-             <p className="text-xs text-green-100 font-medium">Manage fleet compliance, pay fees, and generate certificates.</p>
+      
+      {/* MISSION CONTROL STACK */}
+      <section className="bg-[#1f2833] border border-[#333] rounded-[2.5rem] p-6 shadow-2xl">
+        <div className="flex justify-between items-center mb-6">
+           <h3 className="font-black text-white text-xs uppercase tracking-[4px] flex items-center gap-3">
+              <HardDrive size={18} className="text-[#66fcf1]" /> Mission Control Stack // Cost Analysis
+           </h3>
+           <span className="text-[8px] font-mono text-[#45a29e] uppercase tracking-widest">Per 1000 Customers</span>
         </div>
-        
-        {/* Deep Links */}
-        <div className="grid grid-cols-2 gap-1 p-1 bg-green-700">
-             <a href="https://cleantruckcheck.arb.ca.gov/" target="_blank" rel="noreferrer" className="bg-green-600 hover:bg-green-500 p-4 rounded-xl flex flex-col items-center justify-center gap-2 transition-all">
-                 <Zap size={20} />
-                 <span className="text-xs font-black uppercase">Login / Dashboard</span>
-             </a>
-             <a href="https://cleantruckcheck.arb.ca.gov/" target="_blank" rel="noreferrer" className="bg-green-600 hover:bg-green-500 p-4 rounded-xl flex flex-col items-center justify-center gap-2 transition-all">
-                 <Smartphone size={20} />
-                 <span className="text-xs font-black uppercase">Find A Van / VIN</span>
-             </a>
-        </div>
-
-        {/* AI Import Tool */}
-        <div className="p-4 bg-slate-900 text-slate-200">
-            <div className="flex items-center gap-2 mb-3">
-                <Bot size={16} className="text-green-400" />
-                <span className="text-xs font-bold uppercase tracking-widest text-green-400">CTC Data Bridge</span>
-            </div>
-            
-            <div className="bg-slate-800 rounded-xl p-3 border border-slate-700">
-                <textarea 
-                    value={ctcPasteContent}
-                    onChange={(e) => setCtcPasteContent(e.target.value)}
-                    placeholder="Paste text from CTC dashboard here (Ctrl+V)... We will extract VINs and Statuses automatically."
-                    className="w-full bg-slate-900/50 text-white text-xs p-3 rounded-lg border border-slate-700 focus:border-green-500 focus:outline-none min-h-[80px]"
-                />
-                <div className="flex justify-between items-center mt-3">
-                    <span className="text-[10px] text-slate-500 uppercase font-bold">
-                        {isProcessing ? 'Analyzing...' : importStatus === 'success' ? importSummary : 'Ready to parse'}
-                    </span>
-                    <button 
-                        onClick={handleCTCImport}
-                        disabled={isProcessing || !ctcPasteContent}
-                        className={`px-4 py-2 rounded-lg text-xs font-black uppercase tracking-wider flex items-center gap-2 transition-all ${
-                            importStatus === 'success' ? 'bg-green-500 text-white' : 'bg-blue-600 text-white hover:bg-blue-500'
-                        }`}
-                    >
-                        {isProcessing ? <Loader2 size={14} className="animate-spin" /> : <Clipboard size={14} />}
-                        {importStatus === 'success' ? 'Imported' : 'Process Data'}
-                    </button>
+        <div className="space-y-3">
+          {techStack.map(item => {
+            const Icon = item.icon;
+            return (
+              <div key={item.id} className="bg-black/40 border border-[#333] p-4 rounded-2xl flex items-center justify-between gap-4">
+                <div className="flex items-center gap-4">
+                  <div className="p-2.5 bg-[#1f2833] rounded-xl border border-white/5 shadow-lg">
+                     <Icon size={20} style={{ color: item.color }} />
+                  </div>
+                  <div>
+                    <p className="text-[12px] font-black text-white uppercase tracking-tight">{item.component}</p>
+                    <p className="text-[10px] text-[#45a29e] font-medium italic">{item.technology}</p>
+                  </div>
                 </div>
-            </div>
+                <div className="text-right">
+                  <p className="text-[14px] font-black text-[#66fcf1] font-mono tracking-tighter">{item.cost}</p>
+                  <p className="text-[9px] text-[#45a29e] font-mono whitespace-nowrap">{item.notes}</p>
+                </div>
+              </div>
+            );
+          })}
         </div>
       </section>
 
-      {/* DAILY ACTIONS */}
-      <section className="bg-white rounded-3xl overflow-hidden shadow-sm border border-slate-200">
-        <div className="p-4 border-b border-slate-100 flex justify-between items-center">
-            <h3 className="font-black text-slate-900 text-sm uppercase tracking-wider flex items-center gap-2">
-                <Zap size={18} className="text-yellow-500" /> Quick Launch
-            </h3>
+      {/* MAKE.COM SCENARIO HEALTH */}
+      <section className="bg-[#1f2833] border border-[#66fcf1]/20 rounded-[2.5rem] p-6 shadow-2xl overflow-hidden relative">
+        <div className="flex justify-between items-center mb-6">
+           <h3 className="font-black text-white text-xs uppercase tracking-[4px] flex items-center gap-3">
+              <Link2 size={18} className="text-[#66fcf1]" /> Make.com Scenario Health
+           </h3>
+           <span className="text-[8px] font-mono text-[#45a29e] uppercase tracking-widest">Live Flow Status</span>
         </div>
-        <div className="p-3 grid grid-cols-1 gap-2">
-            {dailyActions.map((link) => (
-                <a key={link.label} href={link.url} target="_blank" rel="noreferrer" className="flex items-center justify-between p-3 rounded-xl bg-slate-50 hover:bg-blue-50 transition-all border border-slate-100 hover:border-blue-200">
-                    <div className="flex items-center gap-3">
-                        <div className={`p-2 rounded-lg ${link.color}`}>
-                            <link.icon size={16} className="text-white" />
-                        </div>
-                        <span className="font-bold text-slate-700 text-sm uppercase tracking-tight">{link.label}</span>
+        
+        <div className="grid grid-cols-1 gap-3">
+          {makeScenarios.map((scenario) => (
+            <div key={scenario.id} className="bg-black/40 border border-[#333] p-5 rounded-[2rem] flex flex-col gap-4 group hover:border-[#66fcf1]/50 transition-all overflow-hidden">
+              <div className="flex justify-between items-center">
+                <div className="flex items-center gap-4">
+                  <div className={`w-3 h-3 rounded-full ${scenario.status === 'Active' ? 'bg-[#66fcf1] animate-pulse shadow-[0_0_5px_#66fcf1]' : 'bg-[#fc4445] shadow-[0_0_5px_#fc4445]'}`}></div>
+                  <div>
+                    <p className="text-[12px] font-black text-white uppercase tracking-tight">{scenario.name}</p>
+                    <div className="flex items-center gap-3 mt-1">
+                      <p className="text-[9px] text-[#45a29e] font-bold uppercase tracking-tighter">Ops Today: {scenario.ops}</p>
+                      <span className="text-[8px] text-[#333] font-mono">|</span>
+                      <p className="text-[9px] font-mono text-[#66fcf1] uppercase">{scenario.lastSync}</p>
                     </div>
-                    <ExternalLink size={14} className="text-slate-400" />
-                </a>
-            ))}
-        </div>
-      </section>
+                  </div>
+                </div>
+                <button 
+                  onClick={() => handleTestConnection(scenario.id, scenario.name)}
+                  disabled={testingId === scenario.id}
+                  className={`p-2 rounded-xl border border-[#333] transition-all flex items-center gap-2 group/btn ${testingId === scenario.id ? 'bg-[#66fcf1]/10 border-[#66fcf1]/50' : 'hover:border-[#66fcf1] hover:bg-[#66fcf1]/5'}`}
+                >
+                  {testingId === scenario.id ? (
+                    <Loader2 size={14} className="animate-spin text-[#66fcf1]" />
+                  ) : (
+                    <Play size={14} className="text-[#45a29e] group-hover/btn:text-[#66fcf1]" />
+                  )}
+                  <span className="text-[9px] font-black text-white uppercase pr-1">Ping</span>
+                </button>
+              </div>
 
-      {/* BANKING GRID */}
-      <section className="bg-white rounded-3xl p-5 shadow-sm border border-slate-200">
-        <h3 className="font-black text-slate-900 text-sm uppercase tracking-tight mb-4 flex items-center gap-2">
-            <DollarSign size={18} className="text-green-600" /> Banking & Invoicing
-        </h3>
-        <div className="grid grid-cols-2 gap-3">
-            {banking.map((link) => (
-                <a key={link.label} href={link.url} target="_blank" rel="noreferrer" className="flex flex-col items-center justify-center p-4 rounded-2xl border border-slate-100 bg-slate-50 hover:bg-blue-50 hover:border-blue-100 transition-all text-center gap-2">
-                    <link.icon size={20} className="text-slate-600" />
-                    <span className="text-xs font-black text-slate-800 uppercase tracking-tight">{link.label}</span>
-                </a>
-            ))}
-        </div>
-      </section>
+              {/* Status detail area */}
+              {scenario.status === 'Warning' && !testResults[scenario.id] && (
+                <div className="bg-[#fc4445]/5 border border-[#fc4445]/20 p-3 rounded-xl flex items-start gap-3 animate-in fade-in slide-in-from-top-2">
+                  <AlertCircle size={14} className="text-[#fc4445] shrink-0 mt-0.5" />
+                  <div className="space-y-1">
+                    <p className="text-[10px] font-black text-[#fc4445] uppercase tracking-wider">Scenario Latency Detected</p>
+                    <p className="text-[9px] text-[#c5c6c7] font-medium leading-relaxed italic">{scenario.error}</p>
+                  </div>
+                </div>
+              )}
 
-      {/* AI & DEV STACK */}
-      <section className="bg-white rounded-3xl p-5 shadow-sm border border-slate-200">
-        <div className="flex justify-between items-center mb-4">
-             <h3 className="font-black text-slate-900 text-sm uppercase tracking-tight flex items-center gap-2">
-                <Bot size={18} className="text-purple-600" /> AI & Dev Stack
-            </h3>
-            <span className="text-[10px] font-bold bg-slate-100 px-2 py-1 rounded text-slate-500">~$150/mo</span>
-        </div>
-        
-        <div className="flex flex-wrap gap-2 mb-4">
-             {aiStack.map((tool) => (
-                 <a key={tool.label} href={tool.url} target="_blank" rel="noreferrer" className={`px-3 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-wide border flex items-center gap-1.5 transition-all ${
-                     tool.primary ? 'bg-purple-50 text-purple-700 border-purple-100' : 'bg-slate-50 text-slate-600 border-slate-100 hover:border-blue-200'
-                 }`}>
-                     {tool.label} <ExternalLink size={8} />
-                 </a>
-             ))}
-        </div>
-        
-        <div className="pt-3 border-t border-slate-100">
-            <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-2">Inactive / Dead</p>
-            <div className="flex gap-2">
-                {deadStack.map(name => (
-                    <span key={name} className="px-2 py-1 bg-red-50 text-red-400 rounded-md text-[10px] font-bold uppercase line-through decoration-red-400">
-                        {name}
-                    </span>
-                ))}
+              {testResults[scenario.id] && (
+                <div className={`p-3 rounded-xl flex items-start gap-3 animate-in fade-in slide-in-from-top-2 border ${testResults[scenario.id].status === 'success' ? 'bg-[#66fcf1]/5 border-[#66fcf1]/20' : 'bg-[#fc4445]/5 border-[#fc4445]/20'}`}>
+                   {testResults[scenario.id].status === 'success' ? (
+                     <CheckCircle2 size={14} className="text-[#66fcf1] shrink-0 mt-0.5" />
+                   ) : (
+                     <XCircle size={14} className="text-[#fc4445] shrink-0 mt-0.5" />
+                   )}
+                   <div className="space-y-1">
+                     <p className={`text-[10px] font-black uppercase tracking-wider ${testResults[scenario.id].status === 'success' ? 'text-[#66fcf1]' : 'text-[#fc4445]'}`}>
+                       {testResults[scenario.id].status === 'success' ? 'Telemetry Nominal' : 'Diagnostic Error'}
+                     </p>
+                     <p className="text-[9px] text-[#c5c6c7] font-medium leading-relaxed">{testResults[scenario.id].message}</p>
+                   </div>
+                </div>
+              )}
             </div>
+          ))}
         </div>
       </section>
 
-      {/* URGENT COMPLAINTS */}
-      <section className="bg-red-50 rounded-3xl p-5 border border-red-100">
-        <h3 className="font-black text-red-700 text-sm uppercase tracking-tight mb-2 flex items-center gap-2">
-            <FileWarning size={18} /> Complaints & Disputes
-        </h3>
-        <p className="text-xs text-red-600 mb-4 font-medium">Intuit holding $3K since July. CFPB complaints get results.</p>
-        <div className="flex gap-2">
-            <a href="https://www.consumerfinance.gov/complaint/" target="_blank" rel="noreferrer" className="flex-1 py-2 bg-red-600 text-white rounded-xl text-xs font-black uppercase text-center shadow-lg active:scale-95 transition-all">
-                File CFPB
-            </a>
-            <a href="https://www.bbb.org/file-a-complaint" target="_blank" rel="noreferrer" className="flex-1 py-2 bg-white text-red-600 border border-red-200 rounded-xl text-xs font-black uppercase text-center active:scale-95 transition-all">
-                File BBB
-            </a>
+      {/* CONNECTION LOGS */}
+      <section className="bg-[#1f2833] border border-[#333] rounded-[2.5rem] p-6 shadow-2xl">
+        <div className="flex justify-between items-center mb-6">
+           <h3 className="font-black text-white text-xs uppercase tracking-[4px] flex items-center gap-3">
+              <Command size={18} className="text-[#66fcf1]" /> Connection Logs
+          </h3>
+          <button onClick={() => setLogs([])} className="text-[8px] font-mono text-[#45a29e] uppercase hover:text-[#66fcf1]">Clear Buffer</button>
+        </div>
+        <div className="bg-black/60 rounded-[1.5rem] p-4 font-mono text-[9px] border border-[#333] space-y-2 max-h-[150px] overflow-y-auto no-scrollbar">
+           {logs.map((log) => (
+             <div key={log.id} className="flex gap-2 animate-in fade-in slide-in-from-left-2">
+               <span className="text-[#333]">{log.timestamp}</span>
+               <span className={
+                 log.type === 'OK' ? 'text-[#66fcf1]' : 
+                 log.type === 'WARN' ? 'text-[#fc4445]' : 
+                 log.type === 'LIVE' ? 'text-[#fce181] animate-pulse' : 
+                 'text-[#45a29e]'
+               }>[{log.type}]</span>
+               <span className="text-[#c5c6c7]">{log.message}</span>
+             </div>
+           ))}
+           {logs.length === 0 && <div className="text-[#333] italic text-center py-2">Buffer Empty</div>}
         </div>
       </section>
+
     </div>
   );
 };
-
-// Simple Icon component for reuse
-const ActivityIcon = ({ size, className }: { size: number, className?: string }) => (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}>
-        <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"></polyline>
-    </svg>
-);

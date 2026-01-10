@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <url>
+    <loc>https://carbcleantruckcheck.app/</loc>
+    <lastmod>2026-01-01</lastmod>
+    <priority>1.00</priority>
+  </url>
+  <!-- Service Pages -->
+  <url>
+    <loc>https://carbcleantruckcheck.app/services/mobile-carb-testing</loc>
+    <lastmod>2026-01-01</lastmod>
+    <priority>0.90</priority>
+  </url>
+  <url>
+    <loc>https://carbcleantruckcheck.app/services/smoke-opacity-j1667-testing</loc>
+    <lastmod>2026-01-01</lastmod>
+    <priority>0.90</priority>
+  </url>
+  <url>
+    <loc>https://carbcleantruckcheck.app/services/dpf-inspection</loc>
+    <lastmod>2026-01-01</lastmod>
+    <priority>0.90</priority>
+  </url>
+  <url>
+    <loc>https://carbcleantruckcheck.app/services/fleet-compliance-audits</loc>
+    <lastmod>2026-01-01</lastmod>
+    <priority>0.90</priority>
+  </url>
+  <!-- Location Pages -->
+  <url>
+    <loc>https://carbcleantruckcheck.app/locations/sacramento</loc>
+    <lastmod>2026-01-01</lastmod>
+    <priority>0.80</priority>
+  </url>
+  <url>
+    <loc>https://carbcleantruckcheck.app/locations/bay-area</loc>
+    <lastmod>2026-01-01</lastmod>
+    <priority>0.80</priority>
+  </url>
+  <url>
+    <loc>https://carbcleantruckcheck.app/locations/central-valley</loc>
+    <lastmod>2026-01-01</lastmod>
+    <priority>0.80</priority>
+  </url>
+  <!-- Blog Pages -->
+  <url>
+    <loc>https://carbcleantruckcheck.app/blog/everything-you-need-to-know</loc>
+    <lastmod>2026-01-01</lastmod>
+    <priority>0.70</priority>
+  </url>
+  <url>
+    <loc>https://carbcleantruckcheck.app/blog/hidden-costs-of-traditional-testing</loc>
+    <lastmod>2026-01-01</lastmod>
+    <priority>0.70</priority>
+  </url>
+  <url>
+    <loc>https://carbcleantruckcheck.app/blog/carb-compliance-deadlines</loc>
+    <lastmod>2026-01-01</lastmod>
+    <priority>0.70</priority>
+  </url>
+</urlset>

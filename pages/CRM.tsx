@@ -1,8 +1,8 @@
 
 import React, { useState } from 'react';
-import { Phone, Mail, MapPin, Truck, Plus, Search, Calendar, CheckSquare, List, ShieldCheck, Loader2, ArrowUpDown, Filter, Map as MapIcon, ExternalLink, AlertTriangle, Clock, ChevronRight, CheckCircle2, Circle, AlertCircle, MinusCircle, MoreVertical } from 'lucide-react';
+import { Phone, Mail, MapPin, Truck, Plus, Search, Calendar, CheckSquare, List, ShieldCheck, Loader2, Filter, Map as MapIcon, ExternalLink, AlertCircle, Clock, CheckCircle2, MoreVertical, X, Users, Mic, GripVertical, PhoneForwarded, ShieldAlert, FileText, Sparkles, Navigation, Link as LinkIcon, Info, BellRing, History, Car } from 'lucide-react';
 import { Client, Task, CalendarEvent } from '../types';
-import { generateResponse, searchPlaces } from '../services/gemini';
+import { searchPlaces } from '../services/gemini';
 
 interface CRMProps {
   clients: Client[];
@@ -10,326 +10,178 @@ interface CRMProps {
   tasks: Task[];
   setTasks: React.Dispatch<React.SetStateAction<Task[]>>;
   events: CalendarEvent[];
+  onVoiceAssistant?: (prompt?: string) => void;
 }
 
-export const CRM: React.FC<CRMProps> = ({ clients, setClients, tasks, setTasks, events }) => {
+export const CRM: React.FC<CRMProps> = ({ clients, setClients, tasks, setTasks, events, onVoiceAssistant }) => {
   const [view, setView] = useState<'clients' | 'tasks'>('clients');
   const [searchTerm, setSearchTerm] = useState('');
-  const [statusFilter, setStatusFilter] = useState<'All' | 'Compliant' | 'Non-Compliant' | 'Pending Review'>('All');
-  const [taskPriorityFilter, setTaskPriorityFilter] = useState<'all' | 'high' | 'medium' | 'low'>('all');
-  
-  const [saferResults, setSaferResults] = useState<Record<string, string>>({});
-  const [loadingSafer, setLoadingSafer] = useState<string | null>(null);
+  const [activeDropdownId, setActiveDropdownId] = useState<string | null>(null);
 
-  // Maps state
-  const [mapLinks, setMapLinks] = useState<Record<string, {uri: string, title: string}[]>>({});
-  const [loadingMap, setLoadingMap] = useState<string | null>(null);
+  const [isSearchingLocation, setIsSearchingLocation] = useState(false);
+  const [locationResult, setLocationResult] = useState<{text: string, links: any[], clientName: string} | null>(null);
 
-  const filteredClients = clients.filter(c => {
-    const matchesSearch = c.name.toLowerCase().includes(searchTerm.toLowerCase()) || 
-                          c.company.toLowerCase().includes(searchTerm.toLowerCase());
-    const matchesStatus = statusFilter === 'All' || c.status === statusFilter;
-    return matchesSearch && matchesStatus;
-  });
+  const filteredClients = clients.filter(c => 
+    c.company.toLowerCase().includes(searchTerm.toLowerCase()) || 
+    c.name.toLowerCase().includes(searchTerm.toLowerCase())
+  );
 
-  const filteredTasks = tasks.filter(t => {
-    const matchesSearch = t.title.toLowerCase().includes(searchTerm.toLowerCase()) || 
-                          (t.description || '').toLowerCase().includes(searchTerm.toLowerCase());
-    const matchesPriority = taskPriorityFilter === 'all' || t.priority === taskPriorityFilter;
-    return matchesSearch && matchesPriority;
-  }).sort((a, b) => {
-    // Sort high priority to top by default
-    const pMap = { high: 0, medium: 1, low: 2 };
-    return pMap[a.priority] - pMap[b.priority];
-  });
+  const filteredTasks = tasks.filter(t => t.title.toLowerCase().includes(searchTerm.toLowerCase()));
 
-  const toggleTaskStatus = (taskId: string) => {
-    setTasks(prev => prev.map(t => 
-      t.id === taskId ? { ...t, status: t.status === 'completed' ? 'pending' : 'completed' } : t
-    ));
+  const getReminderStatus = (client: Client) => {
+    if (!client.lastTestDate) return { sent: false, label: 'No History' };
+    const last = new Date(client.lastTestDate);
+    const now = new Date();
+    const diffDays = Math.floor((now.getTime() - last.getTime()) / (1000 * 60 * 60 * 24));
+    
+    const isSpecialty = client.vehicleType === 'Motorhome' || client.vehicleType === 'RV' || client.vehicleType === 'AG';
+    const threshold = isSpecialty ? 280 : 50;
+    
+    return {
+      sent: diffDays >= threshold,
+      daysSince: diffDays,
+      threshold,
+      label: diffDays >= threshold ? 'Reminder Sent' : 'Queued'
+    };
   };
 
-  const cyclePriority = (taskId: string) => {
-    const priorities: Task['priority'][] = ['low', 'medium', 'high'];
-    setTasks(prev => prev.map(t => {
-      if (t.id === taskId) {
-        const currentIndex = priorities.indexOf(t.priority);
-        const nextIndex = (currentIndex + 1) % priorities.length;
-        return { ...t, priority: priorities[nextIndex] };
-      }
-      return t;
-    }));
+  const handleQuickAction = (client: Client, action: 'call' | 'alert' | 'invoice') => {
+    setActiveDropdownId(null);
+    if (!onVoiceAssistant) return;
+    let prompt = "";
+    switch (action) {
+      case 'call': prompt = `MILA: Schedule mission call for ${client.company}.`; break;
+      case 'alert': prompt = `MILA: Send compliance blast to ${client.company} (${client.phone}).`; break;
+      case 'invoice': prompt = `MILA: Draft $75 OBD Invoice for ${client.company}.`; break;
+    }
+    onVoiceAssistant(prompt);
   };
 
-  const checkSaferStatus = async (clientId: string, company: string) => {
-    setLoadingSafer(clientId);
+  const handleSearchLocation = async (client: Client) => {
+    setIsSearchingLocation(true);
     try {
-        const prompt = `Search the FMCSA SAFER System for DOT Number ${clientId} (${company}). Find the "Carrier Status", "Safety Rating", and number of power units. Return a concise summary.`;
-        const result = await generateResponse(prompt, undefined, true);
-        setSaferResults(prev => ({...prev, [clientId]: result}));
-    } catch (e) {
-         setSaferResults(prev => ({...prev, [clientId]: "SAFER Report: Error accessing database."}));
-    } finally {
-        setLoadingSafer(null);
-    }
-  };
-
-  const verifyLocation = async (client: Client) => {
-    setLoadingMap(client.id);
-    try {
-      const query = `Find the exact Google Maps location for ${client.company} in ${client.location || 'Northern California'}. Give me the official HQ address.`;
-      const result = await searchPlaces(query);
-      setMapLinks(prev => ({...prev, [client.id]: result.links}));
-    } catch (e) {
-      alert("Could not verify location.");
-    } finally {
-      setLoadingMap(null);
-    }
-  };
-
-  const getPriorityConfig = (priority: Task['priority']) => {
-    switch (priority) {
-      case 'high': return { color: 'bg-red-100 text-red-700 border-red-200', icon: AlertCircle, label: 'High' };
-      case 'medium': return { color: 'bg-amber-100 text-amber-700 border-amber-200', icon: Circle, label: 'Medium' };
-      case 'low': return { color: 'bg-slate-100 text-slate-600 border-slate-200', icon: MinusCircle, label: 'Low' };
-    }
-  };
-
-  const getClientEvents = (client: Client) => {
-    return events.filter(e => 
-      e.clientName.toLowerCase().includes(client.company.toLowerCase()) || 
-      e.clientName.toLowerCase().includes(client.name.toLowerCase()) ||
-      client.company.toLowerCase().includes(e.clientName.toLowerCase())
-    ).sort((a,b) => new Date(a.date).getTime() - new Date(b.date).getTime());
+      const res = await searchPlaces(`Logistics for ${client.company} in ${client.city || 'Sacramento'}. Access for heavy trucks.`);
+      setLocationResult({ ...res, clientName: client.company });
+    } catch (e) { console.error(e); } finally { setIsSearchingLocation(false); }
   };
 
   return (
-    <div className="p-4 pb-24 h-full flex flex-col no-scrollbar">
-       <div className="flex justify-between items-center mb-6">
-        <h1 className="text-2xl font-black text-slate-800 tracking-tight">
-            {view === 'clients' ? 'FLEETS' : 'TASKS'}
-        </h1>
+    <div className="p-4 pb-24 h-full flex flex-col no-scrollbar bg-[#0b0c10]">
+      <div className="flex justify-between items-center mb-6">
+        <h1 className="text-2xl font-black text-white tracking-tight uppercase italic">{view === 'clients' ? 'FLEETS' : 'MISSIONS'}</h1>
         <div className="flex gap-2">
-            <div className="bg-slate-200 rounded-xl p-1 flex">
-                <button onClick={() => setView('clients')} className={`p-2.5 rounded-lg transition-all ${view === 'clients' ? 'bg-white shadow-sm' : 'text-slate-500'}`}><List size={18} /></button>
-                <button onClick={() => setView('tasks')} className={`p-2.5 rounded-lg transition-all ${view === 'tasks' ? 'bg-white shadow-sm' : 'text-slate-500'}`}><CheckSquare size={18} /></button>
+            <div className="bg-[#1f2833] rounded-xl p-1 flex border border-[#333]">
+                <button onClick={() => setView('clients')} className={`p-2.5 rounded-lg ${view === 'clients' ? 'bg-[#66fcf1] text-black' : 'text-[#45a29e]'}`}><List size={18} /></button>
+                <button onClick={() => setView('tasks')} className={`p-2.5 rounded-lg ${view === 'tasks' ? 'bg-[#66fcf1] text-black' : 'text-[#45a29e]'}`}><CheckSquare size={18} /></button>
             </div>
-            <button className="bg-blue-600 text-white p-3 rounded-xl shadow-lg hover:bg-blue-700 active:scale-95 transition-all"><Plus size={20} /></button>
+            <button className="bg-[#66fcf1] text-black p-3 rounded-xl"><Plus size={20} /></button>
         </div>
       </div>
 
-      {/* SEARCH AND QUICK FILTERS */}
-      <div className="space-y-4 mb-6">
-        <div className="relative">
-          <Search className="absolute left-4 top-1/2 transform -translate-y-1/2 text-slate-400" size={18} />
-          <input 
-            type="text" 
-            placeholder={view === 'clients' ? "Search 41,097 records..." : "Search tasks..."}
-            className="w-full pl-11 pr-4 py-4 bg-white rounded-2xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-500 shadow-sm font-medium"
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-          />
+      <div className="relative mb-6">
+        <Search className="absolute left-4 top-1/2 -translate-y-1/2 text-[#45a29e]" size={18} />
+        <input 
+          type="text" 
+          placeholder="Search Leads & Customers..."
+          className="w-full pl-11 pr-4 py-4 bg-[#1f2833] text-white rounded-2xl border border-[#333] focus:border-[#66fcf1] focus:outline-none"
+          value={searchTerm}
+          onChange={(e) => setSearchTerm(e.target.value)}
+        />
+      </div>
+
+      <div className="flex-1 overflow-y-auto no-scrollbar space-y-4">
+        {view === 'clients' ? (
+          filteredClients.map((client) => {
+            const reminder = getReminderStatus(client);
+            return (
+              <div key={client.id} className="bg-[#1f2833] rounded-[2rem] p-6 border border-[#333] space-y-4 relative group">
+                <div className="flex justify-between items-start">
+                  <div className="space-y-1">
+                    <h3 className="text-lg font-black text-white uppercase tracking-tighter truncate max-w-[200px]">{client.company}</h3>
+                    <p className="text-[#45a29e] text-[10px] font-bold uppercase tracking-widest flex items-center gap-2">
+                       <MapPin size={10} /> {client.city || 'CA Sector'} // {client.name}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                     <span className={`text-[9px] px-2 py-1 rounded font-black uppercase ${client.status === 'Compliant' ? 'bg-[#45a29e]/20 text-[#66fcf1]' : 'bg-[#fc4445]/20 text-[#fc4445]'}`}>
+                         {client.status}
+                     </span>
+                     <button onClick={() => setActiveDropdownId(activeDropdownId === client.id ? null : client.id)} className="p-2 border border-[#333] rounded-lg text-[#c5c6c7]"><MoreVertical size={16} /></button>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="bg-black/30 p-3 rounded-2xl border border-white/5">
+                    <p className="text-[8px] font-black text-[#45a29e] uppercase tracking-widest mb-1">VIN / Mission ID</p>
+                    <p className="text-[10px] text-white font-mono">{client.notes.match(/[A-Z0-9]{17}/)?.[0] || 'ORBITAL_UNK'}</p>
+                  </div>
+                  <div className="bg-black/30 p-3 rounded-2xl border border-white/5">
+                    <p className="text-[8px] font-black text-[#45a29e] uppercase tracking-widest mb-1">Retest Cycle</p>
+                    <p className="text-[10px] text-[#66fcf1] font-black uppercase">{client.vehicleType === 'Standard' ? '180 Day (Standard)' : '365 Day (VNA/RV)'}</p>
+                  </div>
+                </div>
+
+                <div className="flex justify-between items-center bg-black/50 p-3 rounded-2xl border border-[#333]">
+                   <div className="flex items-center gap-3">
+                      <BellRing size={14} className={reminder.sent ? 'text-[#66fcf1]' : 'text-[#45a29e]'} />
+                      <span className="text-[9px] font-black text-white uppercase tracking-widest">{reminder.label}</span>
+                   </div>
+                   <span className="text-[8px] font-mono text-[#45a29e] uppercase">Day {reminder.daysSince} / {reminder.threshold} Link-Sent</span>
+                </div>
+
+                <div className="flex gap-2">
+                  <a href={`tel:${client.phone}`} className="flex-1 py-3 bg-[#0b0c10] border border-[#333] text-[#66fcf1] rounded-2xl text-[10px] font-black uppercase flex items-center justify-center gap-2">
+                    <Phone size={14} /> Link Audio
+                  </a>
+                  <button onClick={() => handleSearchLocation(client)} className="p-3 bg-[#0b0c10] rounded-2xl border border-[#333] text-white"><MapIcon size={18} /></button>
+                </div>
+
+                {activeDropdownId === client.id && (
+                  <div className="absolute right-6 top-16 w-52 bg-black border-2 border-[#66fcf1] rounded-[1.5rem] z-50 p-2 shadow-2xl animate-in fade-in zoom-in-95">
+                    <button onClick={() => handleQuickAction(client, 'call')} className="w-full p-3 text-left hover:bg-[#66fcf1]/10 rounded-xl flex items-center gap-3"><PhoneForwarded size={14} className="text-[#66fcf1]"/><span className="text-[9px] font-black text-white uppercase">Follow-up Call</span></button>
+                    <button onClick={() => handleQuickAction(client, 'alert')} className="w-full p-3 text-left hover:bg-[#66fcf1]/10 rounded-xl flex items-center gap-3"><ShieldAlert size={14} className="text-[#fc4445]"/><span className="text-[9px] font-black text-white uppercase">Retest Blast</span></button>
+                    <button onClick={() => handleQuickAction(client, 'invoice')} className="w-full p-3 text-left hover:bg-[#66fcf1]/10 rounded-xl flex items-center gap-3"><FileText size={14} className="text-[#fce181]"/><span className="text-[9px] font-black text-white uppercase">Draft Invoice</span></button>
+                  </div>
+                )}
+              </div>
+            );
+          })
+        ) : (
+          filteredTasks.map(task => (
+            <div key={task.id} className="bg-[#1f2833] p-5 rounded-3xl border border-[#333] flex items-center gap-4">
+               <GripVertical size={16} className="text-[#333]" />
+               <div className="flex-1">
+                  <h3 className="text-sm font-black text-white uppercase">{task.title}</h3>
+                  <p className="text-[10px] text-[#45a29e] mt-1">{task.description}</p>
+               </div>
+            </div>
+          ))
+        )}
+      </div>
+
+      {locationResult && (
+        <div className="fixed inset-0 z-[200] bg-black/90 backdrop-blur-md flex items-center justify-center p-6">
+           <div className="w-full max-w-sm bg-[#1f2833] border-2 border-[#66fcf1] rounded-[2.5rem] p-6 space-y-4">
+              <div className="flex justify-between items-center">
+                 <h2 className="text-[10px] font-black text-[#66fcf1] uppercase tracking-[4px]">Location Intel</h2>
+                 <button onClick={() => setLocationResult(null)}><X size={20} className="text-[#45a29e]" /></button>
+              </div>
+              <p className="text-[12px] leading-relaxed text-[#c5c6c7] font-medium">{locationResult.text}</p>
+              <div className="space-y-2">
+                 {locationResult.links.map((l, i) => (
+                   <a key={i} href={l.uri} target="_blank" rel="noreferrer" className="flex items-center justify-between p-3 bg-black/40 rounded-xl border border-[#333]">
+                      <span className="text-[10px] font-bold text-white uppercase">{l.title || 'Google Maps'}</span>
+                      <ExternalLink size={14} className="text-[#66fcf1]" />
+                   </a>
+                 ))}
+              </div>
+           </div>
         </div>
+      )}
 
-        {view === 'clients' ? (
-          <div className="flex gap-2 overflow-x-auto no-scrollbar pb-1">
-            {(['All', 'Non-Compliant', 'Pending Review', 'Compliant'] as const).map((status) => (
-              <button
-                key={status}
-                onClick={() => setStatusFilter(status)}
-                className={`px-4 py-2 rounded-full text-xs font-black whitespace-nowrap border transition-all ${
-                  statusFilter === status 
-                    ? status === 'Non-Compliant' ? 'bg-red-600 border-red-600 text-white shadow-md' : 'bg-slate-900 border-slate-900 text-white shadow-md'
-                    : 'bg-white border-slate-200 text-slate-500 hover:border-slate-300'
-                }`}
-              >
-                {status === 'Non-Compliant' && <AlertTriangle size={12} className="inline mr-1 mb-0.5" />}
-                {status.toUpperCase()}
-              </button>
-            ))}
-          </div>
-        ) : (
-          <div className="flex gap-2 overflow-x-auto no-scrollbar pb-1">
-             {(['all', 'high', 'medium', 'low'] as const).map((p) => (
-              <button
-                key={p}
-                onClick={() => setTaskPriorityFilter(p)}
-                className={`px-4 py-2 rounded-full text-xs font-black whitespace-nowrap border transition-all ${
-                  taskPriorityFilter === p 
-                    ? 'bg-blue-600 border-blue-600 text-white shadow-md'
-                    : 'bg-white border-slate-200 text-slate-500 hover:border-slate-300'
-                }`}
-              >
-                {p.toUpperCase()}
-              </button>
-            ))}
-          </div>
-        )}
-      </div>
-
-      <div className="space-y-4 flex-1 overflow-y-auto no-scrollbar pb-12">
-        {view === 'clients' ? (
-            filteredClients.length === 0 ? (
-                <div className="text-center py-20">
-                    <Search size={48} className="mx-auto text-slate-200 mb-4" />
-                    <p className="text-slate-400 font-bold">No fleets match your current filters.</p>
-                </div>
-            ) : (
-                filteredClients.map((client) => {
-                    const clientEvents = getClientEvents(client);
-                    return (
-                        <div key={client.id} className="bg-white rounded-3xl p-6 shadow-sm border border-slate-100 space-y-4 animate-in fade-in slide-in-from-bottom-2 duration-300">
-                            <div className="flex justify-between items-start">
-                            <div className="space-y-1">
-                                <h3 className="text-lg font-black text-slate-900 leading-tight uppercase">{client.company}</h3>
-                                <p className="text-slate-400 text-xs font-bold uppercase tracking-widest">DOT: {client.usd_dot || client.id}</p>
-                            </div>
-                            <span className={`text-[10px] px-3 py-1.5 rounded-full font-black uppercase tracking-tighter ${
-                                client.status === 'Compliant' ? 'bg-green-100 text-green-700' : 
-                                client.status === 'Non-Compliant' ? 'bg-red-100 text-red-700' : 'bg-amber-100 text-amber-700'
-                            }`}>{client.status}</span>
-                            </div>
-
-                            <div className="grid grid-cols-2 gap-4 py-2 border-y border-slate-50">
-                            <div className="flex items-center gap-2 text-slate-600">
-                                <Truck size={14} className="text-blue-500" />
-                                <span className="text-xs font-bold uppercase tracking-tighter">{client.fleetSize} Vehicles</span>
-                            </div>
-                            <div className="flex items-center gap-2 text-slate-600">
-                                <MapPin size={14} className="text-blue-500" />
-                                <span className="text-xs font-bold uppercase tracking-tighter truncate">{client.city || 'NorCal'}</span>
-                            </div>
-                            </div>
-
-                            {/* Map Verification Section */}
-                            <div className="space-y-2">
-                            {mapLinks[client.id] ? (
-                                <div className="bg-slate-50 p-3 rounded-2xl border border-slate-100 animate-in slide-in-from-bottom-2">
-                                <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-2 flex items-center gap-1">
-                                    <MapIcon size={10} /> Verified Maps Location
-                                </p>
-                                <div className="flex flex-col gap-1.5">
-                                    {mapLinks[client.id].map((link, i) => (
-                                        <a key={i} href={link.uri} target="_blank" rel="noreferrer" className="flex items-center justify-between p-2 bg-white rounded-xl border border-slate-100 text-xs font-bold text-blue-600 hover:text-blue-800 transition-colors">
-                                            <span className="truncate">{link.title}</span>
-                                            <ExternalLink size={12} />
-                                        </a>
-                                    ))}
-                                </div>
-                                </div>
-                            ) : (
-                                <button 
-                                onClick={() => verifyLocation(client)}
-                                disabled={loadingMap === client.id}
-                                className="w-full flex items-center justify-center gap-2 py-3 bg-blue-50 text-blue-700 rounded-xl text-xs font-black uppercase tracking-widest hover:bg-blue-100 transition-all border border-blue-100 active:scale-[0.98]"
-                                >
-                                {loadingMap === client.id ? <Loader2 size={16} className="animate-spin" /> : <MapIcon size={16} />}
-                                Verify HQ Location
-                                </button>
-                            )}
-                            </div>
-
-                            {/* Client Events Section */}
-                            {clientEvents.length > 0 && (
-                                <div className="bg-slate-50 rounded-2xl p-3 border border-slate-100">
-                                    <h4 className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-2 flex items-center gap-1">
-                                        <Calendar size={12} /> Upcoming Missions
-                                    </h4>
-                                    <div className="space-y-2">
-                                        {clientEvents.map(evt => {
-                                            const d = new Date(evt.date);
-                                            return (
-                                                <div key={evt.id} className="flex items-center gap-3 bg-white p-2.5 rounded-xl border border-slate-100 shadow-sm">
-                                                    <div className="bg-blue-600 text-white p-2 rounded-lg font-bold text-xs text-center min-w-[44px] flex flex-col justify-center leading-tight shadow-sm">
-                                                        <span className="text-sm block">{d.getDate()}</span>
-                                                        <span className="text-[8px] uppercase opacity-90">{d.toLocaleString('default', {month: 'short'})}</span>
-                                                    </div>
-                                                    <div className="flex-1 min-w-0">
-                                                        <div className="text-xs font-bold text-slate-900 truncate">{evt.title}</div>
-                                                        <div className="text-[10px] text-slate-500 font-mono truncate">{evt.time} • {evt.location}</div>
-                                                    </div>
-                                                </div>
-                                            );
-                                        })}
-                                    </div>
-                                </div>
-                            )}
-
-                            <div className="flex gap-2">
-                                <button onClick={() => checkSaferStatus(client.id, client.company)} className="flex-1 flex items-center justify-center gap-2 py-3 bg-slate-900 text-white rounded-xl text-xs font-black uppercase tracking-widest shadow-lg active:scale-95 transition-all">
-                                    <ShieldCheck size={16} /> SAFER
-                                </button>
-                                <a href={`tel:${client.phone}`} className={`p-3 rounded-xl transition-all active:scale-95 ${client.phone ? 'bg-slate-100 text-slate-700 hover:bg-slate-200' : 'bg-slate-50 text-slate-300 pointer-events-none'}`}>
-                                    <Phone size={20} />
-                                </a>
-                                <a href={`mailto:${client.email}`} className={`p-3 rounded-xl transition-all active:scale-95 ${client.email ? 'bg-slate-100 text-slate-700 hover:bg-slate-200' : 'bg-slate-50 text-slate-300 pointer-events-none'}`}>
-                                    <Mail size={20} />
-                                </a>
-                            </div>
-                            
-                            {saferResults[client.id] && (
-                            <div className="bg-indigo-900 text-indigo-100 text-[11px] p-4 rounded-2xl border border-indigo-800 font-medium leading-relaxed italic">
-                                {saferResults[client.id]}
-                            </div>
-                            )}
-                        </div>
-                    );
-                })
-            )
-        ) : (
-            filteredTasks.length === 0 ? (
-                <div className="text-center py-20">
-                    <CheckSquare size={48} className="mx-auto text-slate-200 mb-4" />
-                    <p className="text-slate-400 font-bold">No tasks found.</p>
-                </div>
-            ) : (
-                filteredTasks.map((task) => {
-                  const pConfig = getPriorityConfig(task.priority);
-                  const Icon = pConfig.icon;
-                  return (
-                    <div key={task.id} className={`bg-white rounded-3xl p-5 shadow-sm border transition-all ${task.status === 'completed' ? 'opacity-60 grayscale' : 'border-slate-100'}`}>
-                      <div className="flex items-start gap-3">
-                         <button 
-                            onClick={() => toggleTaskStatus(task.id)}
-                            className={`mt-1 transition-all ${task.status === 'completed' ? 'text-green-500' : 'text-slate-300 hover:text-blue-500'}`}
-                         >
-                            {task.status === 'completed' ? <CheckCircle2 size={24} /> : <Circle size={24} />}
-                         </button>
-                         <div className="flex-1 min-w-0">
-                            <div className="flex justify-between items-start">
-                                <h3 className={`font-bold text-slate-900 leading-tight ${task.status === 'completed' ? 'line-through' : ''}`}>
-                                    {task.title}
-                                </h3>
-                                <button onClick={() => cyclePriority(task.id)} className={`flex items-center gap-1.5 px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-widest border transition-all active:scale-90 ${pConfig.color}`}>
-                                    <Icon size={12} /> {pConfig.label}
-                                </button>
-                            </div>
-                            {task.description && (
-                                <p className="text-xs text-slate-500 mt-1 line-clamp-2">{task.description}</p>
-                            )}
-                            
-                            <div className="mt-4 flex items-center justify-between">
-                                <div className="flex items-center gap-3">
-                                    <div className="flex items-center gap-1 text-[10px] font-bold text-slate-400 uppercase tracking-tighter bg-slate-50 px-2 py-1 rounded-md">
-                                        <Clock size={12} /> {task.dueDate}
-                                    </div>
-                                    <div className="flex items-center gap-1 text-[10px] font-bold text-blue-500 uppercase tracking-tighter bg-blue-50 px-2 py-1 rounded-md">
-                                        <ShieldCheck size={12} /> {task.type}
-                                    </div>
-                                </div>
-                                <button className="p-2 text-slate-400 hover:text-slate-600">
-                                    <MoreVertical size={16} />
-                                </button>
-                            </div>
-                         </div>
-                      </div>
-                    </div>
-                  );
-                })
-            )
-        )}
-      </div>
+      <button onClick={() => onVoiceAssistant?.()} className="fixed bottom-24 right-6 bg-[#66fcf1] text-black p-5 rounded-full shadow-[0_0_20px_#66fcf1] border-4 border-[#0b0c10] active:scale-95 transition-all">
+        <Mic size={28} />
+      </button>
     </div>
   );
 };
-    

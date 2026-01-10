@@ -1,291 +1,246 @@
 
-import { GoogleGenAI, GenerateContentResponse, Type } from "@google/genai";
+
+import { GoogleGenAI, GenerateContentResponse, Type, FunctionDeclaration } from "@google/genai";
+import { NeuralState } from "../types";
 
 const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
 
-// --- Maps Grounding & Place Search ---
-// Rule: Maps grounding is only supported in Gemini 2.5 series models.
-export const searchPlaces = async (query: string, userLocation?: { lat: number, lng: number }): Promise<{ text: string, links: { uri: string, title: string }[] }> => {
-  try {
-    const response = await ai.models.generateContent({
-      model: "gemini-2.5-flash-preview-09-2025", 
-      contents: query,
-      config: {
-        tools: [{ googleMaps: {} }, { googleSearch: {} }],
-        toolConfig: userLocation ? {
-          retrievalConfig: {
-            latLng: {
-              latitude: userLocation.lat,
-              longitude: userLocation.lng
-            }
-          }
-        } : undefined
+const MODELS = {
+  FAST: 'gemini-3-flash-preview',
+  PRO: 'gemini-3-pro-preview',
+  MAPS: 'gemini-2.5-flash'
+};
+
+const tools: FunctionDeclaration[] = [
+  {
+    name: "create_task",
+    parameters: {
+      type: Type.OBJECT,
+      description: "Create a new task or reminder for Dr. Gillis.",
+      properties: {
+        title: { type: Type.STRING, description: "The title of the task." },
+        description: { type: Type.STRING, description: "Detailed description of the task." },
+        priority: { type: Type.STRING, enum: ["high", "medium", "low"], description: "Urgency level." },
+        dueDate: { type: Type.STRING, description: "Due date in YYYY-MM-DD format." }
       },
-    });
-
-    const text = response.text || "No place information found.";
-    const links: { uri: string, title: string }[] = [];
-
-    const chunks = response.candidates?.[0]?.groundingMetadata?.groundingChunks;
-    if (chunks) {
-      chunks.forEach((chunk: any) => {
-        if (chunk.maps) {
-          links.push({
-            uri: chunk.maps.uri,
-            title: chunk.maps.title || "View on Google Maps"
-          });
-        } else if (chunk.web) {
-          links.push({
-            uri: chunk.web.uri,
-            title: chunk.web.title || "Web Source"
-          });
-        }
-      });
+      required: ["title"]
     }
-
-    return { text, links };
-  } catch (error) {
-    console.error("Maps API Error:", error);
-    return { text: "Error fetching map data.", links: [] };
-  }
-};
-
-// --- Lead Enrichment with Grounding ---
-export const enrichClientData = async (company: string, dot: string | undefined): Promise<any> => {
-  try {
-    const prompt = `Search for the official business address, phone number, and primary contact for "${company}" ${dot ? `(USDOT: ${dot})` : ''}. 
-    Focus on finding their location in Northern California. 
-    Return strictly JSON with fields: address, city, zip, phone, and fleet_size_estimate.`;
-
-    const response = await ai.models.generateContent({
-      model: 'gemini-3-flash-preview',
-      contents: prompt,
-      config: {
-        tools: [{ googleSearch: {} }],
-        responseMimeType: "application/json",
-        responseSchema: {
-          type: Type.OBJECT,
-          properties: {
-            address: { type: Type.STRING },
-            city: { type: Type.STRING },
-            zip: { type: Type.STRING },
-            phone: { type: Type.STRING },
-            fleet_size_estimate: { type: Type.NUMBER }
-          }
-        }
-      }
-    });
-
-    try {
-        return JSON.parse(response.text || "{}");
-    } catch (e) {
-        return { error: "Review needed", notes: response.text };
+  },
+  {
+    name: "schedule_mission",
+    parameters: {
+      type: Type.OBJECT,
+      description: "Schedule a new mission or event in the OPS calendar.",
+      properties: {
+        clientName: { type: Type.STRING, description: "The name of the client/fleet." },
+        location: { type: Type.STRING, description: "Physical address or city." },
+        date: { type: Type.STRING, description: "Date in YYYY-MM-DD format." },
+        time: { type: Type.STRING, description: "Time of day (e.g. 09:00 AM)." },
+        notes: { type: Type.STRING, description: "Any mission specifics." }
+      },
+      required: ["clientName", "date", "time"]
     }
-  } catch (error) {
-    console.error("Enrichment Error:", error);
-    return null;
-  }
-};
-
-// --- Single Service Snapshot ---
-export const fetchServiceSnapshot = async (service: 'gmail' | 'calendar' | 'analytics' | 'search'): Promise<string> => {
-  try {
-    if (service === 'search') {
-       return await generateResponse(
-         "Search for 'NorCal CARB Mobile' reviews, business profile, and news. Provide a concise reputation summary.",
-         "You are a reputation manager. Be concise.",
-         true
-       );
+  },
+  {
+    name: "update_client_compliance",
+    parameters: {
+      type: Type.OBJECT,
+      description: "Update the compliance status of a specific fleet.",
+      properties: {
+        clientId: { type: Type.STRING, description: "The unique ID of the client." },
+        status: { type: Type.STRING, enum: ["Compliant", "Non-Compliant", "Pending Review"], description: "New status." }
+      },
+      required: ["clientId", "status"]
     }
-
-    const mockData = {
-        gmail: { unreadCount: 4, urgentEmails: [{ from: "Mike Benetti", snippet: "12 trucks expiring." }] },
-        calendar: { nextEvent: "TS&L Seed Followup in 6 minutes", calendarId: "cf3815c032af315ac1e822f307b062d2797fc5beaadcbb6c2ba5dbb3a8c9e831@group.calendar.google.com" },
-        analytics: { weeklyUsers: 142, trend: "-12% vs last week" }
-    };
-
-    const dataContext = JSON.stringify(mockData[service as keyof typeof mockData] || {});
-    const prompt = `Analyze this ${service} data for NorCal CARB Mobile. Context: It is currently Dec 27, 1:54 PM PST. Data: ${dataContext}`;
-
-    const response = await ai.models.generateContent({
-      model: 'gemini-3-flash-preview',
-      contents: prompt,
-    });
-
-    return response.text || "No insights available.";
-  } catch (error) {
-    console.error(`Error fetching ${service} snapshot:`, error);
-    return `Error connecting to ${service} service.`;
+  },
+  {
+    name: "open_navigation",
+    parameters: {
+      type: Type.OBJECT,
+      description: "Trigger GPS navigation to a specific destination.",
+      properties: {
+        destination: { type: Type.STRING, description: "The address or business name." }
+      },
+      required: ["destination"]
+    }
   }
-};
+];
 
-// --- Generic Response Generator ---
 export const generateResponse = async (
   prompt: string,
   systemInstruction?: string,
-  useSearch: boolean = false
-): Promise<string> => {
+  useSearch: boolean = false,
+  onStatusChange?: (state: NeuralState, step?: string) => void,
+  imagePart?: { inlineData: { data: string, mimeType: string } },
+  context?: string
+): Promise<{ text: string, functionCalls?: any[] }> => {
   try {
+    const isDroidTrigger = prompt.includes("[DROID_") || prompt.includes("MILA:");
+    
+    if (onStatusChange) onStatusChange('THINKING', isDroidTrigger ? 'Activating Neural Droids...' : 'Parsing Intent...');
+    
+    // FIX: Per @google/genai guidelines, googleSearch cannot be used with other tools like functionDeclarations.
+    // This now uses one or the other based on the useSearch flag.
+    const config: any = {
+      systemInstruction: `${systemInstruction}${context ? `\n\nCURRENT CONTEXT DATA:\n${context}` : ''}`,
+      tools: useSearch ? [{ googleSearch: {} }] : [{ functionDeclarations: tools }],
+    };
+
+    if (useSearch && onStatusChange) {
+      onStatusChange('GROUNDING', 'Executing External Validation...');
+    }
+
+    const contents = imagePart 
+      ? { parts: [imagePart, { text: prompt }] }
+      : prompt;
+
     const response: GenerateContentResponse = await ai.models.generateContent({
-      model: 'gemini-3-flash-preview',
-      contents: prompt,
-      config: {
-        systemInstruction: systemInstruction,
-        tools: useSearch ? [{ googleSearch: {} }] : [], 
-      },
+      model: MODELS.PRO, // Use Pro for tool support and complex reasoning
+      contents: contents,
+      config: config,
     });
-    return response.text || "No response generated.";
-  } catch (error) {
+
+    if (onStatusChange) onStatusChange('EXECUTING', 'Writing to Neural Buffer...');
+    
+    const text = response.text || "";
+    const functionCalls = response.functionCalls;
+    
+    if (onStatusChange) onStatusChange('IDLE');
+    return { text, functionCalls };
+  } catch (error: any) {
     console.error("Gemini API Error:", error);
-    throw new Error("Failed to generate response");
+    if (onStatusChange) onStatusChange('IDLE');
+    throw new Error("Neural link failed.");
   }
 };
 
-// --- Document Analysis ---
-export const analyzeDocument = async (base64Data: string, mimeType: string): Promise<{ summary: string }> => {
-  try {
-    const response: GenerateContentResponse = await ai.models.generateContent({
-      model: 'gemini-3-flash-preview',
-      contents: {
-        parts: [
-          {
-            inlineData: {
-              data: base64Data,
-              mimeType: mimeType,
-            },
-          },
-          {
-            text: "Please provide a concise summary of this document, focusing on CARB compliance, vehicle registrations, or fleet details.",
-          },
-        ],
-      },
-    });
-
-    return { summary: response.text || "No summary available." };
-  } catch (error) {
-    console.error("Document Analysis Error:", error);
-    throw new Error("Failed to analyze document");
-  }
-};
-
-// --- Business Audit ---
-export const performBusinessAudit = async (statusCallback?: (status: string) => void): Promise<string> => {
-  try {
-    const chat = ai.chats.create({
-      model: 'gemini-3-flash-preview',
-      config: {
-        tools: [{ googleSearch: {} }],
-        systemInstruction: `You are an expert Business Intelligence AI for NorCal CARB Mobile. Audit operations.`
-      }
-    });
-    if (statusCallback) statusCallback("Checking reputation and schedule...");
-    const response = await chat.sendMessage({ message: "Run full business audit for Dec 27th." });
-    return response.text || "Audit failed.";
-  } catch (e) {
-    return "Audit failed.";
-  }
-};
-
-// --- Smart Schedule Parser ---
-export const parseSmartSchedule = async (input: string): Promise<any> => {
-  const now = new Date();
-  const dateStr = now.toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
-
+export const parseCTCContent = async (content: string): Promise<any> => {
   try {
     const response = await ai.models.generateContent({
-      model: 'gemini-3-flash-preview',
-      contents: input,
+      model: MODELS.FAST,
+      contents: content,
       config: {
-        systemInstruction: `You are an intelligent scheduling assistant. Today is ${dateStr}.
-        Analyze the user's natural language input to create a calendar event.
-        - Extract the Client Name accurately. If the user mentions a person (e.g., "Anthony"), infer the company if possible or use the name.
-        - Extract the specific Location. If vague (e.g., "site"), use context if available, otherwise "TBD".
-        - Determine the Date (YYYY-MM-DD) relative to today (${dateStr}).
-        - Determine the Time (HH:MM AM/PM). Default to 9:00 AM if not specified.
-        - Estimate Duration in minutes (durationMinutes). Default to 60 if not specified (e.g., "for 2 hours" = 120).
-        - Create a concise Title (e.g., "Smoke Test - Client Name").
-        - Add Notes for any extra details.
-        `,
-        responseMimeType: "application/json",
-        responseSchema: {
-            type: Type.OBJECT,
-            properties: {
-                title: { type: Type.STRING },
-                time: { type: Type.STRING },
-                date: { type: Type.STRING },
-                clientName: { type: Type.STRING },
-                location: { type: Type.STRING },
-                notes: { type: Type.STRING },
-                durationMinutes: { type: Type.NUMBER }
-            },
-            required: ["title", "time", "date", "clientName", "location"]
-        }
-      }
-    });
-    return JSON.parse(response.text || "{}");
-  } catch (e) { throw e; }
-};
-
-// --- CTC Content Parser ---
-export const parseCTCContent = async (text: string): Promise<{ newClients: any[], newTasks: any[] }> => {
-  try {
-    const response = await ai.models.generateContent({
-      model: 'gemini-3-flash-preview',
-      contents: text,
-      config: {
-        systemInstruction: `You are a data extractor for the CARB Clean Truck Check (CTC) website. 
-        The user has copied raw text from the dashboard. Your job is to extract useful CRM data.
-        
-        Look for:
-        1. VIN numbers (17 chars).
-        2. License Plates.
-        3. Compliance Statuses (Compliant, Non-Compliant, Pending).
-        4. Test Dates.
-        5. Company Names.
-
-        Return a JSON object with two arrays:
-        - newClients: { name, company, fleetSize, status, notes }
-        - newTasks: { title, description, priority, dueDate }
-        
-        If you find a vehicle that is "Non-Compliant" or "Due", create a HIGH priority task.
-        If you find a "Pass" result, update the client status.
-        `,
+        systemInstruction: "You are the CLEANER DROID. Parse raw Clean Truck Check (CTC) dashboard data. Extract vehicle info, compliance status, and owner details. Fix common OCR/Regex errors in VINs.",
         responseMimeType: "application/json",
         responseSchema: {
           type: Type.OBJECT,
           properties: {
-            newClients: {
+            vehicles: {
               type: Type.ARRAY,
               items: {
                 type: Type.OBJECT,
                 properties: {
-                   name: { type: Type.STRING },
-                   company: { type: Type.STRING },
-                   fleetSize: { type: Type.NUMBER },
-                   status: { type: Type.STRING },
-                   notes: { type: Type.STRING }
-                }
-              }
-            },
-            newTasks: {
-              type: Type.ARRAY,
-              items: {
-                type: Type.OBJECT,
-                properties: {
-                   title: { type: Type.STRING },
-                   description: { type: Type.STRING },
-                   priority: { type: Type.STRING },
-                   dueDate: { type: Type.STRING }
+                  vin: { type: Type.STRING },
+                  make: { type: Type.STRING },
+                  model: { type: Type.STRING },
+                  complianceStatus: { type: Type.STRING },
                 }
               }
             }
-          }
+          },
+          required: ["vehicles"]
         }
       }
     });
-    return JSON.parse(response.text || '{"newClients": [], "newTasks": []}');
-  } catch (e) {
-    console.error("CTC Parsing Error", e);
-    return { newClients: [], newTasks: [] };
+    return JSON.parse(response.text || '{"vehicles": []}');
+  } catch (error) {
+    console.error("CTC Parsing Error:", error);
+    throw error;
+  }
+};
+
+export const analyzeDocument = async (base64Data: string, mimeType: string): Promise<any> => {
+  try {
+    const response = await ai.models.generateContent({
+      model: MODELS.PRO, 
+      contents: {
+        parts: [
+          { inlineData: { data: base64Data, mimeType } },
+          { text: "Act as VISION-OCR DROID. Extract VINs, CARB compliance status, and retest dates from this document. Return JSON summary. Flag any unreadable fields." }
+        ]
+      },
+      config: {
+        responseMimeType: "application/json",
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: { 
+            summary: { type: Type.STRING },
+            vins: { type: Type.ARRAY, items: { type: Type.STRING } },
+            complianceFound: { type: Type.BOOLEAN },
+            retestDates: { type: Type.ARRAY, items: { type: Type.STRING } }
+          },
+          required: ["summary"]
+        }
+      }
+    });
+    return JSON.parse(response.text || '{"summary": "No data extracted."}');
+  } catch (error) {
+    throw error;
+  }
+};
+
+// FIX: Added missing parseSmartSchedule function to resolve import error.
+export const parseSmartSchedule = async (content: string): Promise<any> => {
+  try {
+    const response = await ai.models.generateContent({
+      model: MODELS.FAST,
+      contents: `Parse this schedule request: "${content}"`,
+      config: {
+        systemInstruction: `You are the SCHEDULER DROID. Parse natural language text to create a calendar event for Dr. Gillis. Extract client name, a concise title for the event, date, time, and location. Today's date is ${new Date().toISOString().split('T')[0]}. Ensure date is YYYY-MM-DD format and time is HH:MM AM/PM format.`,
+        responseMimeType: "application/json",
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            clientName: { type: Type.STRING, description: "The name of the client or company." },
+            title: { type: Type.STRING, description: "A concise mission title, like 'Retest Mission'." },
+            date: { type: Type.STRING, description: "The mission date in YYYY-MM-DD format." },
+            time: { type: Type.STRING, description: "The mission time in 'HH:MM AM/PM' format." },
+            location: { type: Type.STRING, description: "The city or address for the mission." },
+            notes: { type: Type.STRING, description: "Any additional notes from the request." }
+          },
+          required: ["clientName", "title", "date", "time", "location"]
+        }
+      }
+    });
+    return JSON.parse(response.text || '{}');
+  } catch (error) {
+    console.error("Smart Schedule Parsing Error:", error);
+    throw error;
+  }
+};
+
+
+export const searchPlaces = async (query: string, location?: { latitude: number, longitude: number }): Promise<{text: string, links: any[]}> => {
+  try {
+    const config: any = {
+      tools: [{ googleMaps: {} }],
+    };
+
+    if (location) {
+      config.toolConfig = {
+        retrievalConfig: {
+          latLng: location
+        }
+      };
+    }
+
+    const response = await ai.models.generateContent({
+      model: MODELS.MAPS,
+      contents: query,
+      config: config,
+    });
+
+    const groundingChunks = response.candidates?.[0]?.groundingMetadata?.groundingChunks || [];
+    const links = groundingChunks
+      .map((chunk: any) => chunk.maps)
+      .filter((maps: any) => !!maps);
+
+    return {
+      text: response.text || "No intelligence found for this sector.",
+      links: links
+    };
+  } catch (error) {
+    console.error("Search Places Error:", error);
+    throw error;
   }
 };

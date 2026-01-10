@@ -1,5 +1,6 @@
 
 import { GoogleGenAI, LiveServerMessage, Modality } from '@google/genai';
+import { MILA_DNA_SYSTEM_PROMPT } from '../prompts/mila-dna';
 
 const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
 
@@ -22,7 +23,7 @@ function createBlob(data: Float32Array) {
     int16[i] = data[i] * 32768;
   }
   
-  // Custom encoding to avoid external lib dependency for demo
+  // Custom encoding
   let binary = '';
   const bytes = new Uint8Array(int16.buffer);
   const len = bytes.byteLength;
@@ -108,14 +109,12 @@ export const startLiveSession = async (
           };
         },
         onmessage: async (message: LiveServerMessage) => {
-          // Handle transcripts
           if (message.serverContent?.outputTranscription) {
              onTranscript(message.serverContent.outputTranscription.text, false);
           } else if (message.serverContent?.inputTranscription) {
              onTranscript(message.serverContent.inputTranscription.text, true);
           }
 
-          // Handle audio output
           const base64Audio = message.serverContent?.modelTurn?.parts?.[0]?.inlineData?.data;
           if (base64Audio && outputAudioContext && outputNode) {
             nextStartTime = Math.max(nextStartTime, outputAudioContext.currentTime);
@@ -136,7 +135,6 @@ export const startLiveSession = async (
             sources.add(source);
           }
           
-          // Handle interruptions
            const interrupted = message.serverContent?.interrupted;
            if (interrupted) {
              sources.forEach(s => s.stop());
@@ -148,25 +146,22 @@ export const startLiveSession = async (
           onStatusChange('disconnected');
         },
         onerror: (e) => {
-          console.error("Live API Error", e);
           onStatusChange('error');
         }
       },
       config: {
         responseModalities: [Modality.AUDIO],
         speechConfig: {
-          voiceConfig: { prebuiltVoiceConfig: { voiceName: 'Kore' } }
+          voiceConfig: { prebuiltVoiceConfig: { voiceName: 'Zephyr' } }
         },
-        // Enable Google Search for real-time answers (e.g. "What is Yandell Truckaway's DOT status?")
         tools: [{ googleSearch: {} }],
-        systemInstruction: "You are an intelligent, proactive on-the-road assistant for NorCalCARBMobile.com. You have access to Google Search to find real-time info about businesses, DOT numbers, and SAFER status. Use it to verify client details. Keep answers concise as the user might be driving.",
+        systemInstruction: MILA_DNA_SYSTEM_PROMPT,
         inputAudioTranscription: {},
         outputAudioTranscription: {},
       }
     });
 
   } catch (error) {
-    console.error("Failed to start live session", error);
     onStatusChange('error');
   }
 };

@@ -1,7 +1,6 @@
 
 import React, { useState, useEffect } from 'react';
-import { Calendar as CalendarIcon, ExternalLink, Clock, ChevronRight } from 'lucide-react';
-import { fetchServiceSnapshot } from '../services/gemini';
+import { Clock, Navigation, Zap, ShieldAlert, Activity, ShieldCheck, Terminal, Heart, AlertCircle, RefreshCw, Server, Send, LayoutGrid, Database, BarChart3, Truck, MessageSquare, ChevronRight, DollarSign, CreditCard, Wallet, FileCheck } from 'lucide-react';
 import { Client, Task, CalendarEvent, MarketingStat } from '../types';
 
 interface DashboardProps {
@@ -14,122 +13,130 @@ interface DashboardProps {
   onAskAssistant: (prompt: string) => void;
 }
 
-export const Dashboard: React.FC<DashboardProps> = ({ clients, tasks, events, marketingStats }) => {
-  const [calendarSummary, setCalendarSummary] = useState<string>('Syncing...');
+export const Dashboard: React.FC<DashboardProps> = ({ clients, tasks, events, marketingStats, onAskAssistant }) => {
+  const [currentTime, setCurrentTime] = useState(new Date());
 
   useEffect(() => {
-    fetchServiceSnapshot('calendar').then(setCalendarSummary);
+    const timer = setInterval(() => setCurrentTime(new Date()), 1000);
+    return () => clearInterval(timer);
   }, []);
 
-  const openSource = (url: string) => {
+  const formatTime = (date: Date) => date.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true });
+  const formatDate = (date: Date) => date.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: '2-digit', year: 'numeric' }).toUpperCase();
+
+  const nextMission = events[0];
+
+  const handleNavigate = () => {
+    if (!nextMission?.location) return;
+    const url = `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(nextMission.location)}`;
     window.open(url, '_blank');
   };
 
+  const droids = [
+    { id: 'SCHEDULER', icon: Clock, label: 'Scheduler', prompt: 'MILA: Launch Scheduler. Scan Messenger for new mission targets.', color: '#66fcf1' },
+    { id: 'INVOICER', icon: Send, label: 'Invoicer', prompt: 'MILA: Launch Invoicer. Sync mission costs to Invoice Simple.', color: '#fce181' },
+    { id: 'BLASTER', icon: MessageSquare, label: 'Blaster', prompt: 'MILA: Launch Blaster. SMS retest reminders to database.', color: '#fc4445' },
+    { id: 'REPORTER', icon: BarChart3, label: 'Reporter', prompt: 'MILA: Launch Reporter. Aggregate Stripe and PayPal for today.', color: '#45a29e' },
+    { id: 'CLEANER', icon: Database, label: 'Cleaner', prompt: 'MILA: Launch Data Cleaner. Dedupe CSV and sync CRM.', color: '#c5c6c7' }
+  ];
+
   return (
-    <div className="p-5 pb-24 h-full overflow-y-auto no-scrollbar bg-[#0b0c10] text-[#c5c6c7] font-sans">
-      {/* HEADER */}
-      <div className="border-b-2 border-[#66fcf1] pb-4 mb-8 flex justify-between items-center">
-        <h1 className="text-2xl text-white uppercase tracking-[4px] font-light m-0">
-          NorCal Command
-        </h1>
-        <span className="text-[#45a29e] font-mono text-sm animate-pulse flex items-center gap-2">
-            ● ONLINE
-        </span>
+    <div className="p-4 pb-24 h-full overflow-y-auto no-scrollbar bg-[#0b0c10] text-[#c5c6c7]">
+      {/* ORBITAL HEADER */}
+      <div className="flex justify-between items-end mb-8 border-b border-[#1f2833] pb-4">
+        <div>
+          <h1 className="text-2xl font-black text-white tracking-[8px] uppercase flex items-center gap-2">
+            NORCAL HUD <Heart size={16} className="text-[#fc4445] animate-pulse fill-[#fc4445]" />
+          </h1>
+          <div className="flex items-center gap-3 mt-1">
+             <span className="text-[10px] text-[#45a29e] font-black uppercase tracking-widest italic">DR. GILLIS // COMMAND_CENTER</span>
+             <div className="h-1.5 w-1.5 bg-[#66fcf1] rounded-full shadow-[0_0_8px_#66fcf1]"></div>
+             <span className="text-[10px] text-[#66fcf1] font-mono animate-pulse uppercase tracking-tighter">FINANCIAL_LINKS_ACTIVE</span>
+          </div>
+        </div>
+        <div className="text-right font-mono">
+          <div className="text-white font-black text-xl tracking-tighter">{formatTime(currentTime)}</div>
+          <div className="text-[10px] text-[#45a29e] uppercase font-bold tracking-[3px]">{formatDate(currentTime)}</div>
+        </div>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+      {/* DROID ORBITAL DOCK */}
+      <div className="mb-8">
+        <div className="flex items-center justify-between mb-4">
+          <div className="flex items-center gap-2">
+            <LayoutGrid size={16} className="text-[#66fcf1]" />
+            <h2 className="text-[11px] font-black text-white uppercase tracking-[5px]">Neural Droid Deployment</h2>
+          </div>
+          <span className="text-[9px] font-mono text-[#45a29e]">MAKE.COM_UPLINK: 100%</span>
+        </div>
+        <div className="grid grid-cols-5 gap-3">
+          {droids.map((droid) => (
+            <button 
+              key={droid.id}
+              onClick={() => onAskAssistant(droid.prompt)}
+              className="flex flex-col items-center justify-center py-5 px-2 bg-[#1f2833] border border-[#333] rounded-[2rem] hover:border-[#66fcf1] transition-all group active:scale-90 shadow-xl"
+            >
+              <div className="p-2 rounded-full mb-3 group-hover:bg-[#66fcf1]/10 transition-colors">
+                <droid.icon size={24} style={{ color: droid.color }} className="group-hover:scale-125 transition-transform" />
+              </div>
+              <span className="text-[8px] font-black uppercase text-[#45a29e] group-hover:text-white tracking-widest text-center">{droid.label}</span>
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
         
-        {/* PANEL: SEARCH LOGISTICS */}
-        <div className="bg-[#1f2833] border-l-4 border-[#66fcf1] p-5 shadow-lg relative">
-            <span className="font-mono text-[#66fcf1] text-sm uppercase tracking-[1.5px] mb-4 block">
-                Search Logistics
-            </span>
-            
-            {/* Status Row */}
-            <div className="flex justify-between items-center mb-3 border-b border-[#333] pb-2">
-                <div className="flex items-center text-white text-lg">
-                    <span className="h-3 w-3 rounded-full bg-[#0f0] shadow-[0_0_5px_#0f0] mr-3"></span>
-                    Traffic Signal
+        {/* REVENUE QUAD-LINK */}
+        <div className="bg-[#1f2833] border border-[#66fcf1]/20 rounded-[2.5rem] p-6 shadow-2xl relative overflow-hidden group col-span-1 md:col-span-2">
+           <div className="flex justify-between items-center mb-6">
+              <h3 className="text-[10px] font-black text-[#66fcf1] uppercase tracking-[4px]">Financial Quad-Link HUD</h3>
+              <Activity size={18} className="text-[#66fcf1] animate-pulse" />
+           </div>
+           <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+              {[
+                { label: 'Stripe', value: '$1,420', icon: CreditCard, color: '#66fcf1', sub: 'Sales Today' },
+                { label: 'PayPal', value: '$845', icon: Wallet, color: '#fce181', sub: 'Retainers' },
+                { label: 'Invoice Simple', value: '3', icon: FileCheck, color: '#fc4445', sub: 'Open Invoices' },
+                { label: 'Wave', value: '$4.2k', icon: DollarSign, color: '#45a29e', sub: 'Accounting' }
+              ].map((plat, i) => (
+                <div key={i} className="bg-black/40 p-5 rounded-[2rem] border border-[#333] hover:border-[#66fcf1] transition-all">
+                   <div className="flex justify-between items-center mb-3">
+                      <plat.icon size={16} style={{ color: plat.color }} />
+                      <span className="text-[8px] font-mono text-[#45a29e]">SYNCED</span>
+                   </div>
+                   <div className="text-xl font-black text-white font-mono tracking-tighter">{plat.value}</div>
+                   <div className="text-[9px] font-bold text-[#45a29e] uppercase tracking-widest mt-1">{plat.sub}</div>
                 </div>
-                <span className="font-mono text-xl font-bold text-white">ACTIVE</span>
-            </div>
-
-            {/* Status Row */}
-             <div className="flex justify-between items-center mb-3 border-b border-[#333] pb-2">
-                <div className="flex items-center text-white text-lg">
-                    <span className="h-3 w-3 rounded-full bg-[#ff0] shadow-[0_0_5px_#ff0] mr-3"></span>
-                    Click-Thru Rate
-                </div>
-                <span className="font-mono text-xl font-bold text-white">2.1%</span>
-            </div>
-
-             {/* Links */}
-            <button onClick={() => openSource('https://search.google.com/search-console')} className="w-full block bg-[#111] border border-[#66fcf1] text-[#66fcf1] py-3 text-center mt-4 uppercase tracking-[2px] text-sm hover:bg-[#66fcf1] hover:text-black transition-all">
-                Search Console
-            </button>
-            <button onClick={() => openSource('https://analytics.google.com/')} className="w-full block bg-[#111] border border-[#66fcf1] text-[#66fcf1] py-3 text-center mt-2 uppercase tracking-[2px] text-sm hover:bg-[#66fcf1] hover:text-black transition-all">
-                Google Analytics
-            </button>
+              ))}
+           </div>
+           <div className="mt-6 flex gap-3">
+              <button onClick={() => onAskAssistant("MILA: Reconcile Stripe and Invoice Simple records.")} className="flex-1 py-4 bg-[#66fcf1] text-black rounded-2xl font-black text-[10px] uppercase tracking-widest shadow-lg">Run Quad-Recon</button>
+              <button onClick={() => onAskAssistant("MILA: Sync Wave bookkeeping with today's activity.")} className="flex-1 py-4 bg-black border border-[#333] text-white rounded-2xl font-black text-[10px] uppercase tracking-widest">Wave Sync</button>
+           </div>
         </div>
 
-        {/* PANEL: CRITICAL ACTIONS */}
-        <div className="bg-[#1f2833] border-l-4 border-[#fc4445] p-5 shadow-lg">
-            <span className="font-mono text-[#fc4445] text-sm uppercase tracking-[1.5px] mb-4 block">
-                Critical Actions
-            </span>
-
-             {/* Intuit Alert */}
-             <div className="flex justify-between items-center mb-3 border-b border-[#333] pb-2">
-                <div className="flex items-center text-white text-lg">
-                    <span className="h-3 w-3 rounded-full bg-[#f00] shadow-[0_0_5px_#f00] mr-3"></span>
-                    Intuit Refund
-                </div>
-                <span className="font-mono text-xl font-bold text-white">$3,000</span>
+        {/* MISSION TARGETING */}
+        <div className="bg-[#1f2833] border border-[#333] rounded-[2.5rem] p-6 shadow-2xl relative overflow-hidden group">
+          <div className="flex justify-between items-center mb-6 relative z-10">
+             <h3 className="text-[10px] font-black text-white uppercase tracking-[4px]">Mission: {nextMission?.clientName || 'Standby'}</h3>
+             <Navigation size={18} className="text-[#45a29e]" />
+          </div>
+          <div className="space-y-6 relative z-10">
+            <div className="bg-black/60 p-6 rounded-[1.5rem] border border-[#333] backdrop-blur-xl">
+              <div className="flex flex-col">
+                  <span className="text-[9px] text-[#45a29e] uppercase font-bold tracking-widest">Target Loc</span>
+                  <span className="text-[12px] text-white font-black uppercase truncate mt-1">{nextMission?.location || 'Awaiting Input'}</span>
+              </div>
             </div>
-
-            {/* Mobile App Status */}
-             <div className="flex justify-between items-center mb-3 border-b border-[#333] pb-2">
-                <div className="flex items-center text-white text-lg">
-                    <span className="h-3 w-3 rounded-full bg-[#0f0] shadow-[0_0_5px_#0f0] mr-3"></span>
-                    Mobile App
-                </div>
-                <span className="font-mono text-xl font-bold text-white">DEPLOY READY</span>
-            </div>
-
-             <button onClick={() => openSource('https://play.google.com/console')} className="w-full block bg-[#111] border border-[#fc4445] text-[#fc4445] py-3 text-center mt-4 uppercase tracking-[2px] text-sm hover:bg-[#fc4445] hover:text-black transition-all">
-                Launch Play Console
+            <button 
+              onClick={handleNavigate}
+              disabled={!nextMission}
+              className="w-full bg-white text-black py-5 rounded-2xl font-black text-[11px] uppercase tracking-widest active:scale-95 disabled:opacity-30 transition-all shadow-[0_10px_30px_rgba(255,255,255,0.2)]"
+            >
+              Engage Nav
             </button>
-             <button onClick={() => openSource('https://www.consumerfinance.gov/complaint/')} className="w-full block bg-[#111] border border-[#fc4445] text-[#fc4445] py-3 text-center mt-2 uppercase tracking-[2px] text-sm hover:bg-[#fc4445] hover:text-black transition-all">
-                File CFPB Complaint
-            </button>
-        </div>
-
-        {/* PANEL: LIVE OPS (Keeping functionality but styling it) */}
-        <div className="bg-[#1f2833] border-l-4 border-[#66fcf1] p-5 shadow-lg relative md:col-span-2">
-            <span className="font-mono text-[#66fcf1] text-sm uppercase tracking-[1.5px] mb-4 block">
-                Live Field Ops
-            </span>
-             
-             <div className="bg-black/40 p-4 border border-[#333] rounded mb-4">
-                <div className="flex items-center gap-3 text-white mb-2">
-                    <Clock className="text-[#66fcf1]" size={18} />
-                    <span className="font-mono text-sm">NEXT: {events[0]?.time || 'STANDBY'}</span>
-                </div>
-                <div className="text-[#c5c6c7] text-lg font-bold uppercase tracking-tight">
-                    {events[0]?.clientName || 'No immediate missions.'}
-                </div>
-                <div className="text-sm text-[#45a29e] mt-1 font-mono">
-                    {events[0]?.location}
-                </div>
-             </div>
-
-            <div className="text-xs text-[#c5c6c7] font-mono border-t border-[#333] pt-3">
-                <span className="text-[#66fcf1]">AI SYNC:</span> {calendarSummary}
-            </div>
-
-             <button onClick={() => openSource('https://calendar.google.com/calendar/r')} className="w-full block bg-[#111] border border-[#66fcf1] text-[#66fcf1] py-3 text-center mt-4 uppercase tracking-[2px] text-sm hover:bg-[#66fcf1] hover:text-black transition-all">
-                Open Mission Schedule
-            </button>
+          </div>
         </div>
 
       </div>

@@ -13,6 +13,7 @@ export const NavBar: React.FC<NavBarProps> = ({ activeTab, setActiveTab }) => {
     { id: 'calendar', icon: Calendar, label: 'OPS' },
     { id: 'assistant', icon: Mic, label: 'AI' },
     { id: 'crm', icon: Users, label: 'CRM' },
+    { id: 'files', icon: FileText, label: 'FILES' },
     { id: 'connectors', icon: Zap, label: 'LINK' }, 
   ];
 
